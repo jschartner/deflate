@@ -3,3 +3,5 @@
 *.obj
 *.pdb
 *.rdi
+main
+*.swp

@@ -15,6 +15,28 @@ typedef unsigned char b8;
 
 #define todo$() do{ fprintf(stderr, "%s:%d:TODO\n", __FILE__, __LINE__); exit(1); }while(0)
 
+#define da_reserve(xs, len) do{\
+    u64 __FILE__##__LINE__##cap = (xs)->cap;\
+    if(__FILE__##__LINE__##cap == 0) __FILE__##__LINE__##cap = 256;\
+    while(__FILE__##__LINE__##cap < (len)) __FILE__##__LINE__##cap <<= 1;\
+    if(__FILE__##__LINE__##cap != (xs)->cap) {\
+        (xs)->cap = __FILE__##__LINE__##cap;\
+        (xs)->data = realloc((xs)->data, (xs)->cap * sizeof(*(xs)->data));\
+        if(!(xs)->data) todo$();\
+    }\
+}while(0)
+
+#define da_append(xs, x) do{\
+    da_reserve((xs), (xs)->len + 1);\
+    (xs)->data[(xs)->len++] = (x);\
+}while(0)
+
+typedef struct {
+    u8 *data;
+    u64 len;
+    u64 cap;
+} str_builder;
+
 typedef struct {
     u8 *data;
     u64 len;
@@ -228,10 +250,6 @@ u16 tree_decode(Tree *t, Mem *mem) {
 
 u8 __in_data[] = "Lorem ipsum dolor sit amet, consetetur sadipscing elitr, sed diam nonumy eirmod tempor invidunt ut labore et dolore magna aliquyam erat, sed diam voluptua. At vero eos et accusam et justo duo dolores et ea rebum. Stet clita kasd gubergren, no sea takimata sanctus est Lorem ipsum dolor sit amet. Lorem ipsum dolor sit amet, consetetur sadipscing elitr, sed diam nonumy eirmod tempor invidunt ut labore et dolore magna aliquyam erat, sed diam voluptua. At vero eos et accusam et justo duo dolores et ea rebum. Stet clita kasd gubergren, no sea takimata sanctus est Lorem ipsum dolor sit amet. Lorem ipsum dolor sit amet, consetetur sadipscing elitr, sed diam nonumy eirmod tempor invidunt ut labore et dolore magna aliquyam erat, sed diam voluptua. At vero eos et accusam et justo duo dolores et ea rebum. Stet clita kasd gubergren, no sea takimata sanctus est Lorem ipsum dolor sit amet. Duis autem vel eum iriure dolor in hendrerit in vulputate velit esse molestie consequat, vel illum dolore eu feugiat nulla facilisis at vero eros et accumsan et iusto odio dignissim qui blandit praesent luptatum zzril delenit augue duis dolore te feugait nulla facilisi. Lorem ipsum dolor sit amet, consectetuer.";
 
-u8 out[1024 * 2];
-u8 out2[1024 * 2];
-u64 out2_len = 0;
-
 struct sdefl sdefl = {0};
 
 void print(u8 *bs, u64 bs_len) {
@@ -267,31 +285,40 @@ void diff(u8 *a, u64 a_len, u8 *b, u64 b_len) {
     printf("]\n");
 }
 
-int main(void) {
+typedef struct {
+    u8 *data;
+    u64 len;
+    u64 cap;
+    u8 i;
+} Sink;
 
+#define sink_fmt "{ data: %p, len: %llu, cap: %llu, i: %u }"
+#define sink_arg(s) (void *) (s).data, (s).len, (s).cap, (s).i
 
-    // s32 ret = sdeflate(&sdefl, out, __in_data, in_size, SDEFL_LVL_DEF);
-    // Mem mem = mem_from(out, ret);
+void sink_push(Sink *s, u8 bit) {
+    if(1 < bit) todo$();
+    if(7 < s->i) todo$();
 
-    s32 in_size = sizeof(__in_data) - 1;
-
-    mz_stream stream = {0};
-    stream.next_in = __in_data;
-    stream.avail_in = sizeof(__in_data) - 1;
-    stream.next_out = out;
-    stream.avail_out = sizeof(out);
-    if(mz_deflateInit(&stream, MZ_BEST_COMPRESSION) != MZ_OK) todo$();
-    while(1) {
-        s32 ret = mz_deflate(&stream, MZ_FINISH);
-        if(ret == MZ_STREAM_END) {
-            break;
-        }
-        if(ret != MZ_OK) {
-            todo$();
-        }
+    if(s->i == 0) {
+        da_append(s, 0x00);
     }
-    if(mz_deflateEnd(&stream) != MZ_OK) todo$();
-    Mem mem = mem_from(out + 2, stream.total_out - 2);
+    if(s->len <= 0) todo$();
+
+    s->data[s->len - 1] = s->data[s->len - 1] | (bit << (7 - s->i));
+
+    if(s->i == 7) {
+        s->i = 0;
+    } else {
+        s->i += 1;
+    }
+
+}
+
+str_builder my_inflate(u8 *data, u64 len) {
+
+    str_builder sb = {0};
+
+    Mem mem = mem_from(data, len);
 
     // if(sinflate(out2, out + 2 , stream.total_out - 2) != in_size) todo$();
 
@@ -340,7 +367,7 @@ int main(void) {
                 tree_build(&d_tree);
             } break;
 
-                       // compression with dynamic Huffman codes
+            // compression with dynamic Huffman codes
             case 0b10: {
 
                 u8 HLIT = mem_read_u8(&mem, 5);
@@ -419,9 +446,9 @@ int main(void) {
 
                 l_tree = (Tree) {
                     .lengths = l_d_lengths,
-                    .codes   = l_d_codes,
-                    .order   = l_d_order,
-                    .len     = nlit
+                        .codes   = l_d_codes,
+                        .order   = l_d_order,
+                        .len     = nlit
                 };
                 tree_build(&l_tree);
 
@@ -435,7 +462,7 @@ int main(void) {
 
             } break;
 
-                       // error
+            // error
             default: todo$(); 
 
         }
@@ -450,15 +477,12 @@ int main(void) {
             u16 symbol = tree_decode(&l_tree, &mem);
             if(symbol < 256) {
                 // literal
-                if(sizeof(out2) <= out2_len) {
-                    todo$();
-                }
-                out2[out2_len++] = symbol;
+                da_append(&sb, symbol);
             } else if(symbol == 256) {
                 break;
             } else { // 256 < symbol 
                 symbol -= 257;
-    
+
                 if(!(/* 0 <= symbol && */ symbol <= 29)) todo$();
                 u16 len_start = len_start_table[symbol];
                 u8 len_off_bits = len_off_table[symbol];
@@ -473,31 +497,114 @@ int main(void) {
                 u16 dist = dist_start + (u16) dist_off;
 
                 for(u16 i=0;i<len;i++) {
-                    if(out2_len < dist) {
+                    if(sb.len < dist) {
                         todo$();
                     }
-                    u8 byte = out2[out2_len - dist];
-
-                    if(sizeof(out2) <= out2_len) {
-                        todo$();
-                    }
-                    out2[out2_len++] = byte;
+                    u8 byte = sb.data[sb.len - dist];
+    
+                    da_append(&sb, byte);
                 }
             }
         }
 
         if(BFINAL == 0b1) break;
     }
+    // TODO: check for end: 'gzip', 'zlib'
+    // printf("mem.len = %llu, mem.off = %llu, mem.i = %u, mem.data[mem.off] = 0x%02x\n", mem.len, mem.off, mem.i, mem.data[mem.off]);
+
+    // if((mem.off + 1) < mem.len) todo$();
+    // if(mem.i != 0) todo$();
+    return sb;
+}
+
+str_builder my_deflate(u8 *data, u64 len) {
+
+    // u16 l_d_lengths[320]; 
+    // u64 l_d_codes  [320];
+    // u16 l_d_order  [320];
+
+    // for (u16 n=0; n<=143; n++) l_d_lengths[n] = 8;
+    // for (u16 n=144; n<=255; n++) l_d_lengths[n] = 9;
+    // for (u16 n=256; n<=279; n++) l_d_lengths[n] = 7;
+    // for (u16 n=280; n<=287; n++) l_d_lengths[n] = 8;
+    // for (u16 n=0; n<32; n++) l_d_lengths[288+n] = 5;
+
+    // Tree l_tree;
+    // Tree d_tree;
+
+    // l_tree = (Tree) {
+    //     .lengths = l_d_lengths,
+    //         .codes   = l_d_codes,
+    //         .order   = l_d_order,
+    //         .len     = 288
+    // };
+    // tree_build(&l_tree);
+
+    // d_tree = (Tree) {
+    //     .lengths = &l_d_lengths[288],
+    //     .codes   = &l_d_codes[288],
+    //     .order   = &l_d_order[288],
+    //     .len     = 32
+    // };
+    // tree_build(&d_tree);
+
+    Sink sink = {0};
+
+
+    return (str_builder) {
+        .data = sink.data,
+        .len  = sink.len,
+        .cap  = sink.cap
+    };
+}
+
+int main(void) {
+
+    str_builder compressed = my_deflate(__in_data, sizeof(__in_data) - 1);
+
+    printf("compressed.len = %llu\n", compressed.len);
     
-    printf("'%.*s' (%llu)\n", (s32) out2_len, out2, out2_len);
+    str_builder original = my_deflate(compressed.data, compressed.len);
+
+    printf("original.len = %llu\n", original.len);
+
+    return 0;
+}
+
+int main1(void) {
+
+    // s32 ret = sdeflate(&sdefl, out, __in_data, in_size, SDEFL_LVL_DEF);
+    // Mem mem = mem_from(out, ret);
+
+    s32 in_size = sizeof(__in_data) - 1;
+
+    str_builder out = {0};
+    da_reserve(&out, in_size * 2);
+
+    mz_stream stream = {0};
+    stream.next_in = __in_data;
+    stream.avail_in = sizeof(__in_data) - 1;
+    stream.next_out = out.data;
+    stream.avail_out = out.cap;
+    if(mz_deflateInit(&stream, MZ_BEST_COMPRESSION) != MZ_OK) todo$();
+    while(1) {
+        s32 ret = mz_deflate(&stream, MZ_FINISH);
+        if(ret == MZ_STREAM_END) {
+            break;
+        }
+        if(ret != MZ_OK) {
+            todo$();
+        }
+    }
+    if(mz_deflateEnd(&stream) != MZ_OK) todo$();
+    str_builder out2 = my_inflate(out.data + 2, stream.total_out - 2);
+
+    printf("'%.*s' (%llu)\n", (s32) out2.len, out2.data, out2.len);
     printf("'%.*s' (%d)\n", in_size, __in_data, in_size);
 
     // print(out2, out2_len);
     // print(__in_data, in_size);
 
-    printf("mem.len = %llu, mem.off = %llu, mem.i = %u, mem.data[mem.off] = 0x%02x\n", mem.len, mem.off, mem.i, mem.data[mem.off]);
-    // if((mem.off + 1) < mem.len) todo$();
-    // if(mem.i != 0) todo$();
 
     return 0;
 }
