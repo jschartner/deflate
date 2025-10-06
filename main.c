@@ -141,7 +141,7 @@ typedef struct {
 void tree_build(Tree *t) {
 
 #define N 16
-    u16 bl_count[N] = {0};
+    u64 bl_count[N] = {0};
     u64 next_code[N];
 
     for(u16 i=0;i<t->len;i++) {
@@ -168,7 +168,9 @@ void tree_build(Tree *t) {
             t->codes[i] = 0;
         }
     }
-    
+
+    todo();
+
     u64 start = 0; 
     u64 max_index = t->len;
     for(u16 i=0;i<t->len;i++) {
@@ -856,12 +858,116 @@ b8 read_file(char *filepath, Mem *mem) {
     return 1;
 }
 
-int main2(void) {
+u16 lengths[257] = {0}; 
+
+s32 compare_indices(const void *_a, const void *_b) {
     
+    const u16 *a = _a;
+    const u16 *b = _b;
+
+    return (s32) lengths[*a] - (s32) lengths[*b];
+}
+
+typedef struct Node Node;
+
+typedef struct {
+    u16 key;
+    Node *lhs;
+    Node *rhs;
+} Node;
+
+typedef struct {
+    Node *data;
+    u64 len;
+    u64 cap;
+} Nodes;
+
+Nodes nodes = {0};
+
+int main(void) {
+    Mem mem = { __in_data, sizeof(__in_data) - 1 };
+    // Mem mem; if(!read_file("shakespeare.txt", &mem)) return 1;
+
+    u64 codes[257]; 
+    u16 order[257]; 
+
+    for(u64 i=0;i<mem.len;i++) {
+        u8 b = mem.data[i];
+        lengths[b] += 1;
+    }
+    lengths[256] += 1;
+
+    u16 order_len = 0;
+    for(u64 i=0;i<sizeof(lengths)/sizeof(*lengths);i++) {
+        if(lengths[i] == 0) continue;
+        order[order_len++] = i;
+    }
+
+    qsort(order, order_len, sizeof(*order), compare_indices);
+
+    for(u64 i=0;i<order_len;i++) {
+        u16 index = order[i];
+        printf("lengths[%llu] = %u\n", index, lengths[index]);
+    }
+
+    printf("\n");
+
+    Nodes nodes = {0};
+    for(u64 i=0;i<256;i++) {
+        da_append();
+    }
+    
+    u16 next = 257;
+    while(1 < order_len) {
+    
+        u16 fst = order[0];
+        u64 left;
+        if(256 < fst) {
+            left = nodes.len;
+            da_append(&nodes, ((Node) { fst, U64_MAX, U64_MAX }));
+        } else {
+            left = fst - 257;
+        }
+
+        u16 snd = order[1];
+        u64 right;
+        if(256 < snd) {
+            right = nodes.len;
+            da_append(&nodes, ((Node) { snd, U64_MAX, U64_MAX }));
+        } else {
+            right = snd - 257;
+        }
+    
+        u16 curr = next++;
+        u64 branch = nodes.len;
+        da_append(&nodes, ((Node) { curr, fst, snd }));
+
+        lengths[curr] = lengths[left->key] + lengths[right->key];
+
+        order[0] = curr;
+    
+        order_len -= 1;
+        memmove(&order[1], &order[2], order_len);
+    
+        u64 index = 0;
+        while((index + 1) < order_len && lengths[order[index + 1]] < lengths[order[index]] ) {
+            u16 t = order[index];
+            order[index] = order[index + 1];
+            order[index + 1] = t;
+        }
+    
+        for(u64 i=0;i<order_len;i++) {
+            u16 index = order[i];
+            printf("lengths[%llu] = %u\n", index, lengths[index]);
+        }
+
+        break;
+    }
+
     return 0;
 }
 
-int main(void) {
+int main2(void) {
 
     // Mem mem = { __in_data, sizeof(__in_data) - 1 };
     Mem mem; if(!read_file("shakespeare.txt", &mem)) return 1;
