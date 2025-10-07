@@ -61,10 +61,13 @@ u8 mem_read_u8_impl(char *file, s32 line, Mem *mem, u8 bits) {
         fprintf(stderr, "%s:%d:mem_read_u8("Mem_fmt", %u)\n", file, line, Mem_arg(*mem), bits);
         todo();
     }
-    
+
     u8 n = 0;
     for(u8 i=0;i<bits;i++) {
-        if(mem->len <= mem->off) todo();
+        if(mem->len <= mem->off) {
+            fprintf(stderr, "%s:%d:mem_read_u8("Mem_fmt", %u)\n", file, line, Mem_arg(*mem), bits);
+            todo();
+        }
         if(8 <= mem->i) todo();
 
         n |= ((mem->data[mem->off] & (1 << mem->i)) >> mem->i) << i;
@@ -81,7 +84,7 @@ u8 mem_read_u8_impl(char *file, s32 line, Mem *mem, u8 bits) {
 
 u16 mem_read_u16(Mem *mem, u8 bits) {
     if(16 < bits) todo();
-    
+
     u16 n = 0;
     for(u8 i=0;i<bits;i++) {
         if(mem->len <= mem->off) todo();
@@ -101,13 +104,13 @@ u16 mem_read_u16(Mem *mem, u8 bits) {
 
 u8 mem_read_u8_rev(Mem *mem, u8 bits) {
     if(8 < bits) todo();
-    
+
     u8 n = 0;
     for(u8 i=0;i<bits;i++) {
         if(mem->len <= mem->off) todo();
         if(8 <= mem->i) todo();
-    
-        n <<= 1;    
+
+        n <<= 1;
         n |= ((mem->data[mem->off] & (1 << mem->i)) >> mem->i);
 
         mem->i += 1;
@@ -140,7 +143,7 @@ typedef struct {
 
 void tree_build(Tree *t) {
 
-#define N 16
+#define N 32
     u64 bl_count[N] = {0};
     u64 next_code[N];
 
@@ -169,9 +172,7 @@ void tree_build(Tree *t) {
         }
     }
 
-    todo();
-
-    u64 start = 0; 
+    u64 start = 0;
     u64 max_index = t->len;
     for(u16 i=0;i<t->len;i++) {
 
@@ -198,19 +199,19 @@ void tree_build(Tree *t) {
 
         start = minimum + 1;
     }
-    
-    // for(u64 i=0;i<t->len;i++) {
+
+    // for(u64 i=0;i<max_index;i++) {
     //     u16 symbol = t->order[i];
-    //     if(symbol != 256) continue;
 
     //     u16 length = t->lengths[symbol];
     //     u64 _code = t->codes[symbol];
     // 
-    //     printf("0b"); 
+    //     printf("0b");
     //     for(u64 j=0;j<length;j++) {
-    //         printf("%u", !!(_code & (u64) (1 << j))); 
+    //         printf("%u", !!(_code & (u64) (1 << j)));
     //     }
     //     printf(" (%u)\n", symbol);
+    //     // printf("%u\n", symbol);
     // }
 
 }
@@ -230,7 +231,7 @@ u16 tree_decode(Tree *t, Mem *mem) {
                 u16 len = t->lengths[symbol];
                 u64 code = t->codes[symbol];
 
-                if(len == 0) todo(); 
+                if(len == 0) todo();
                 if((len - 1) < bit_index) todo();
 
                 u8 bit_to_check = (1 << (len - 1 - bit_index));
@@ -276,7 +277,7 @@ void print(u8 *bs, u64 bs_len) {
 }
 
 void diff(u8 *a, u64 a_len, u8 *b, u64 b_len) {
-    
+
     if(b_len < a_len) {
         u8 *c = a;
         u64 c_len = a_len;
@@ -285,7 +286,7 @@ void diff(u8 *a, u64 a_len, u8 *b, u64 b_len) {
         b = c;
         b_len = c_len;
     }
-    
+
     printf("[");
     for(u64 i=0;i<a_len;i++) {
         if(i != 0) printf(", ");
@@ -311,7 +312,7 @@ typedef struct {
 
 void sink_print(Sink *s) {
     if(s->len == 0) {
-        printf("0b (0)\n"); 
+        printf("0b (0)\n");
         return;
     }
 
@@ -351,7 +352,7 @@ void sink_push(Sink *s, u8 bit) {
     if(s->i == 8) {
         s->i = 0;
         da_append(s, 0);
-    }        
+    }
 
 }
 
@@ -390,7 +391,7 @@ str_builder my_inflate(u8 *data, u64 len) {
         u8 BFINAL = mem_read_u8(&mem, 1);
         u8 BTYPE = mem_read_u8(&mem, 2);
 
-        u16 l_d_lengths[320]; 
+        u16 l_d_lengths[320];
         u64 l_d_codes  [320];
         u16 l_d_order  [320];
 
@@ -409,7 +410,7 @@ str_builder my_inflate(u8 *data, u64 len) {
                 if(chunk_nlen != chunk_nnlen) todo();
                 if(mem.len < (mem.off + chunk_len)) todo();
 
-                da_reserve(&sb, sb.len + chunk_len);    
+                da_reserve(&sb, sb.len + chunk_len);
                 memcpy(sb.data + sb.len, mem.data + mem.off, chunk_len);
                 mem.off += chunk_len;
                 sb.len += chunk_len;
@@ -477,7 +478,7 @@ str_builder my_inflate(u8 *data, u64 len) {
                     clcode_lengths[index] = value;
                 }
 
-                u64 codes[19]; 
+                u64 codes[19];
 
                 Tree tree = {
                     .lengths = clcode_lengths,
@@ -543,13 +544,10 @@ str_builder my_inflate(u8 *data, u64 len) {
             } break;
 
             // error
-            default: todo(); 
-
+            default: todo();
         }
 
         if(decode) {
-
-
 
             while(1) {
                 u16 symbol = tree_decode(&l_tree, &mem);
@@ -558,7 +556,7 @@ str_builder my_inflate(u8 *data, u64 len) {
                     da_append(&sb, symbol);
                 } else if(symbol == 256) {
                     break;
-                } else { // 256 < symbol 
+                } else { // 256 < symbol
                     symbol -= 257;
 
                     if(!(/* 0 <= symbol && */ symbol <= 29)) todo();
@@ -604,7 +602,7 @@ typedef enum {
     DEFLATE_KIND_STATIC,
 } Deflate_Kind;
 
-b8 range_find(u16 *start_table, u8 *off_table, u64 table_len, 
+b8 range_find(u16 *start_table, u8 *off_table, u64 table_len,
     u64 needle, u64 *pos, u16 *off) {
 
     // that could be binary search
@@ -641,7 +639,7 @@ str_builder my_deflate(u8 *data, u64 len, Deflate_Kind kind) {
 
                 sink_push(&sink, last); // BFINAL
                 sink_push(&sink, 0); // BTYPE
-                sink_push(&sink, 0); 
+                sink_push(&sink, 0);
                 sink_push(&sink, 0); // PADDING
                 sink_push(&sink, 0);
                 sink_push(&sink, 0);
@@ -659,7 +657,7 @@ str_builder my_deflate(u8 *data, u64 len, Deflate_Kind kind) {
 
         case DEFLATE_KIND_STATIC: {
 
-            u16 l_d_lengths[320]; 
+            u16 l_d_lengths[320];
             u64 l_d_codes  [320];
             u16 l_d_order  [320];
 
@@ -690,7 +688,7 @@ str_builder my_deflate(u8 *data, u64 len, Deflate_Kind kind) {
 
             sink_push(&sink, 1); // BFINAL
             sink_push(&sink, 1); // BTYPE
-            sink_push(&sink, 0); 
+            sink_push(&sink, 0);
 
             u64 i = 0;
             while(i < len) {
@@ -715,7 +713,7 @@ str_builder my_deflate(u8 *data, u64 len, Deflate_Kind kind) {
                 for(u64 j=search_begin;j<i;j++) {
                     u64 k = 0;
                     while((i + k < len) && (j + k < i) && data[j + k] == data[i + k]) {
-                        k++; 
+                        k++;
                     }
                     if((minimum_lookback < k) && best_len < k) {
                         u64 _diff = i - j;
@@ -723,11 +721,11 @@ str_builder my_deflate(u8 *data, u64 len, Deflate_Kind kind) {
                         u16 diff = (u16) _diff;
 
                         if(range_find(
-                                    len_start_table, len_off_table, sizeof(len_start_table)/sizeof(*len_start_table), 
+                                    len_start_table, len_off_table, sizeof(len_start_table)/sizeof(*len_start_table),
                                     k, &len_pos, &len_off)
-                                && 
+                                &&
                                 range_find(
-                                    dist_start_table, dist_off_table, sizeof(dist_start_table)/sizeof(*dist_start_table), 
+                                    dist_start_table, dist_off_table, sizeof(dist_start_table)/sizeof(*dist_start_table),
                                     diff, &dist_pos, &dist_off)) {
                             pos = j;
                             best_len = k;
@@ -759,7 +757,7 @@ str_builder my_deflate(u8 *data, u64 len, Deflate_Kind kind) {
                         }
                     }
 
-                    u16 len_len = len_off_table[len_pos]; 
+                    u16 len_len = len_off_table[len_pos];
                     for(u16 j=0;j<len_len;j++) {
                         u8 bit = !!(len_off & (u16) (1 << j));
                         sink_push(&sink, bit);
@@ -775,7 +773,7 @@ str_builder my_deflate(u8 *data, u64 len, Deflate_Kind kind) {
                         }
                     }
 
-                    u16 dist_len= dist_off_table[dist_pos]; 
+                    u16 dist_len= dist_off_table[dist_pos];
                     for(u16 j=0;j<dist_len;j++) {
                         u8 bit = !!(dist_off & (u16) (1 << j));
                         sink_push(&sink, bit);
@@ -806,8 +804,6 @@ str_builder my_deflate(u8 *data, u64 len, Deflate_Kind kind) {
         default: todo();
     }
 
-
-
     return (str_builder) {
         .data = sink.data,
             .len  = sink.len,
@@ -819,7 +815,7 @@ b8 read_file(char *filepath, Mem *mem) {
 
     FILE *f = fopen(filepath, "rb");
     if(!f) {
-        fclose(f); 
+        fclose(f);
         return 0;
     }
 
@@ -858,38 +854,57 @@ b8 read_file(char *filepath, Mem *mem) {
     return 1;
 }
 
-u16 lengths[257] = {0}; 
+u16 lengths[2 * 257] = {0};
 
 s32 compare_indices(const void *_a, const void *_b) {
-    
+
     const u16 *a = _a;
     const u16 *b = _b;
 
     return (s32) lengths[*a] - (s32) lengths[*b];
+
 }
 
-typedef struct Node Node;
+
+
+// bits        clcode
+// 0b000        0
+// 0b001        4
+// 0b010        5
+// 0b011        6
+// 0b100        7
+// 0b101        8
+// 0b110        9
+// 0b1110      17
+// 0b11110      3
+// 0b11111     18
 
 typedef struct {
     u16 key;
-    Node *lhs;
-    Node *rhs;
+    u64 lhs, rhs;
 } Node;
 
-typedef struct {
-    Node *data;
-    u64 len;
-    u64 cap;
-} Nodes;
-
-Nodes nodes = {0};
+void node_print(Node *nodes, u64 index, u64 depth) {
+    Node *node = &nodes[index];
+    if(node->lhs != U64_MAX) node_print(nodes, node->lhs, depth + 1);
+    for(u64 i=0;i<depth;i++) printf("\t");
+    if(257 <= node->key) {
+        printf("(%u)\n", node->key);
+    } else {
+        printf("%u\n", node->key);
+    }
+    if(node->rhs != U64_MAX) node_print(nodes, node->rhs, depth + 1);
+}
 
 int main(void) {
-    Mem mem = { __in_data, sizeof(__in_data) - 1 };
-    // Mem mem; if(!read_file("shakespeare.txt", &mem)) return 1;
+    // Mem mem = { __in_data, sizeof(__in_data) - 1 };
+    Mem mem; if(!read_file("shakespeare.txt", &mem)) return 1;
 
-    u64 codes[257]; 
-    u16 order[257]; 
+    u16 order[2 * 257];
+    u64 node_indices[257];
+    Node nodes[2 * 257];
+    u64 nodes_len = 0;
+    u64 _codes[257];
 
     for(u64 i=0;i<mem.len;i++) {
         u8 b = mem.data[i];
@@ -905,64 +920,175 @@ int main(void) {
 
     qsort(order, order_len, sizeof(*order), compare_indices);
 
-    for(u64 i=0;i<order_len;i++) {
-        u16 index = order[i];
-        printf("lengths[%llu] = %u\n", index, lengths[index]);
-    }
-
-    printf("\n");
-
-    Nodes nodes = {0};
-    for(u64 i=0;i<256;i++) {
-        da_append();
-    }
-    
+    u16 order_off = 0;
     u16 next = 257;
-    while(1 < order_len) {
-    
-        u16 fst = order[0];
-        u64 left;
-        if(256 < fst) {
-            left = nodes.len;
-            da_append(&nodes, ((Node) { fst, U64_MAX, U64_MAX }));
+    while(order_off + 1 < order_len) {
+
+        u64 fst_index = order_off;
+        u64 snd_index = order_off + 1;
+
+        u64 lhs;
+        if(257 <= order[fst_index]) {
+            lhs = node_indices[order[fst_index] - 257];
         } else {
-            left = fst - 257;
+            Node node = { order[fst_index], U64_MAX, U64_MAX };
+            lhs = nodes_len;
+            if(sizeof(nodes)/sizeof(*nodes) <= nodes_len) todo();
+            nodes[nodes_len++] = node;
         }
 
-        u16 snd = order[1];
-        u64 right;
-        if(256 < snd) {
-            right = nodes.len;
-            da_append(&nodes, ((Node) { snd, U64_MAX, U64_MAX }));
+        u64 rhs;
+        if(257 <= order[snd_index]) {
+            rhs = node_indices[order[snd_index] - 257];
         } else {
-            right = snd - 257;
+            Node node = { order[snd_index], U64_MAX, U64_MAX };
+            rhs = nodes_len;
+            if(sizeof(nodes)/sizeof(*nodes) <= nodes_len) todo();
+            nodes[nodes_len++] = node;
         }
-    
+
         u16 curr = next++;
-        u64 branch = nodes.len;
-        da_append(&nodes, ((Node) { curr, fst, snd }));
+        lengths[curr] = lengths[order[fst_index]] + lengths[order[snd_index]];
+        Node node = { curr, lhs, rhs };
 
-        lengths[curr] = lengths[left->key] + lengths[right->key];
+        u64 branch = nodes_len;
+        if(sizeof(nodes)/sizeof(*nodes) <= nodes_len) todo();
+        nodes[nodes_len++] = node;
+        node_indices[curr - 257] = branch;
 
-        order[0] = curr;
-    
-        order_len -= 1;
-        memmove(&order[1], &order[2], order_len);
-    
-        u64 index = 0;
-        while((index + 1) < order_len && lengths[order[index + 1]] < lengths[order[index]] ) {
+        order_off += 1;
+        order[order_off] = curr;
+
+        u64 index = order_off;
+        while((index + 1) < order_len && lengths[order[index + 1]] < lengths[order[index]]) {
             u16 t = order[index];
             order[index] = order[index + 1];
             order[index + 1] = t;
-        }
-    
-        for(u64 i=0;i<order_len;i++) {
-            u16 index = order[i];
-            printf("lengths[%llu] = %u\n", index, lengths[index]);
+
+            index += 1;
         }
 
-        break;
     }
+    // node_print(&nodes, nodes.len - 1, 0);
+    if(order[order_off] < 257) {
+        todo();
+    }
+    memset(lengths, 0, sizeof(lengths));
+
+    u64 stack[2 * 257];
+    u64 stack_len = 0;
+    u64 _lengths[2 * 257];
+    u64 _lengths_len = 0;
+
+    if(sizeof(stack)/sizeof(*stack) <= stack_len) todo();
+    stack[stack_len++] = nodes_len - 1;
+    if(sizeof(_lengths)/sizeof(*_lengths) <= _lengths_len) todo();
+    _lengths[_lengths_len++] = U64_MAX;
+
+    while(0 < stack_len) {
+        u64 index = stack[stack_len - 1];
+        stack_len -= 1;
+
+        u64 length = _lengths[_lengths_len - 1];
+        _lengths_len -= 1;
+
+        Node *node = &nodes[index];
+
+        b8 is_leaf;
+        if(node->lhs == U64_MAX) {
+            if(node->rhs == U64_MAX) {
+                is_leaf = 1;
+            } else {
+                todo();
+            }
+        } else {
+            if(node->rhs == U64_MAX) {
+                todo();
+            } else {
+                is_leaf = 0;
+            }
+        }
+
+        b8 is_key = node->key < 257;
+
+        if(is_key != is_leaf) todo();
+
+        if(is_leaf) {
+            lengths[node->key] = length;
+        } else {
+
+            u64 n;
+            if(length == U64_MAX) {
+                n = 1;
+            } else {
+                n = length + 1;
+            }
+
+            if(sizeof(stack)/sizeof(*stack) <= stack_len) todo();
+            stack[stack_len++] = node->lhs;
+            if(sizeof(_lengths)/sizeof(*_lengths) <= _lengths_len) todo();
+            _lengths[_lengths_len++] = n;
+
+            if(sizeof(stack)/sizeof(*stack) <= stack_len) todo();
+            stack[stack_len++] = node->rhs;
+            if(sizeof(_lengths)/sizeof(*_lengths) <= _lengths_len) todo();
+            _lengths[_lengths_len++] = n;
+
+        }
+    }
+
+    Tree tree = {
+        .codes = _codes,
+        .lengths = lengths,
+        .order = order,
+
+        .len = 257
+    };
+    tree_build(&tree);
+
+    Sink sink = {0};
+
+    for(u64 i=0;i<mem.len;i++) {
+        u8 symbol = mem.data[i];
+
+        u64 _code = tree.codes[symbol];
+        u16 length = tree.lengths[symbol];
+
+        for(u64 j=length;j>0;j--) {
+            u8 bit = !!(_code & (u64) (1 << (j - 1)));
+            sink_push(&sink, bit);
+        }
+    }
+
+    u64 _code = tree.codes[256];
+    u16 length = tree.lengths[256];
+
+    for(u64 j=length;j>0;j--) {
+        u8 bit = !!(_code & (u64) (1 << (j - 1)));
+        sink_push(&sink, bit);
+    }
+
+    while(sink.i != 0) {
+        sink_push(&sink, 0);
+    }
+    printf("sink.len = %llu\n", sink.len);
+    Mem mem2 = { .data = sink.data, .len = sink.len, .off = 0, .i = 0 };
+
+    str_builder sb = {0};
+
+    while(1) {
+        u16 symbol = tree_decode(&tree, &mem2);
+
+        if(symbol == 256) {
+            break;
+        }
+        da_append(&sb, symbol);
+    }
+
+    printf("sb.len = %llu\n", sb.len);
+
+    if(sb.len != mem.len) todo();
+    if(memcmp(sb.data, mem.data, sb.len) != 0) todo();
 
     return 0;
 }
@@ -985,15 +1111,15 @@ int main2(void) {
 }
 
 // int main1(void) {
-// 
+//
 //     // s32 ret = sdeflate(&sdefl, out, __in_data, in_size, SDEFL_LVL_DEF);
 //     // Mem mem = mem_from(out, ret);
-// 
+//
 //     s32 in_size = sizeof(__in_data) - 1;
-// 
+//
 //     str_builder out = {0};
 //     da_reserve(&out, in_size * 2);
-// 
+//
 //     mz_stream stream = {0};
 //     stream.next_in = __in_data;
 //     stream.avail_in = sizeof(__in_data) - 1;
@@ -1011,13 +1137,13 @@ int main2(void) {
 //     }
 //     if(mz_deflateEnd(&stream) != MZ_OK) todo();
 //     str_builder out2 = my_inflate(out.data + 2, stream.total_out - 2);
-// 
+//
 //     printf("'%.*s' (%llu)\n", (s32) out2.len, out2.data, out2.len);
 //     printf("'%.*s' (%d)\n", in_size, __in_data, in_size);
-// 
+//
 //     // print(out2, out2_len);
 //     // print(__in_data, in_size);
-// 
-// 
+//
+//
 //     return 0;
 // }
