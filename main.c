@@ -1270,8 +1270,8 @@ void build_huffman_trees(
 
 int main(void) {
 
-    char *filepath = "lorem.txt"; // 366 
-                                  // char *filepath = "shakespeare.txt"; // 41226
+    // char *filepath = "lorem.txt"; 
+    char *filepath = "shakespeare.txt"; // 41226
 
     Mem mem; 
     if(!read_file(filepath, &mem)) return 1;
@@ -1355,6 +1355,7 @@ int main(void) {
 
     // memset(lengths, 0, sizeof(lengths))
 
+
 #define M 19
     Node nodes[2 * M];
     u64 stack[2 * M];
@@ -1405,6 +1406,8 @@ int main(void) {
         }
 
     }
+
+
 
     i = 0;
     while(i < d_tree.len) {
@@ -1600,26 +1603,29 @@ int main(void) {
         }
     }
 
-    i = 0;
-    while(i<mem.len) {
+    u64 j = 0;
+    while(j<mem.len) {
 
         Lookup l;
-        if(lookup_find(&l, mem.data, mem.len, i)) {
+        if(lookup_find(&l, mem.data, mem.len, j)) {
             tree_encode(&l_tree, &sink, 257 + l.len_pos);
             sink_push_bits(&sink, l.len_off, len_off_table[l.len_pos]);
 
             tree_encode(&d_tree, &sink, l.dist_pos);
             sink_push_bits(&sink, l.dist_off, dist_off_table[l.dist_pos]);
 
-            i += l.best_len;
+            j += l.best_len;
         } else {
-            u8 symbol = mem.data[i++];
+            u8 symbol = mem.data[j++];
             tree_encode(&l_tree, &sink, symbol);
         }
 
     }
     tree_encode(&l_tree, &sink, 256);
     sink_byte_align(&sink);
+
+
+
 
     printf("sink.len = %llu\n", sink.len);
 
