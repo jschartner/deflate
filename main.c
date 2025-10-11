@@ -5,7 +5,7 @@
 // #include "sdefl/sinfl.c"
 // #include "sdefl/sdefl.c"
 
-#include "miniz/miniz.c"
+#include "miniz/miniz.h"
 
 typedef unsigned char u8;
 typedef unsigned short u16;
@@ -1328,7 +1328,6 @@ b8 read_file(char *filepath, Mem *mem) {
 
     FILE *f = fopen(filepath, "rb");
     if(!f) {
-        fclose(f);
         return 0;
     }
 
@@ -1460,7 +1459,7 @@ int main_deflate(void) {
         original.data, 
         &output_len, 
         0);
-    printf("status = %d, output_len = %llu\n", status, output_len);
+    printf("status = %d, output_len = %zu\n", status, output_len);
 
     if(output_len != mem.len) todo();
     if(memcmp(mem.data, original.data, mem.len) != 0) todo();
@@ -1639,32 +1638,203 @@ b8 write_file(char *filepath, u8 *data, u64 len) {
     return 1;
 }
 
+#define ADLER_BASE 65521
+
+u32 update_adler32(u32 adler, u8 *buf, u64 len)
+{
+	u32 s1 = adler & 0xffff;
+	u32 s2 = (adler >> 16) & 0xffff;
+
+	for (u64 n = 0; n < len; n++) {
+		s1 = (s1 + (u32) buf[n]) % ADLER_BASE;
+		s2 = (s2 + s1)     % ADLER_BASE;
+	}
+	return (s2 << 16) + s1;
+}
+
+u32 swap_u32(u32 n) {
+	return 
+		(((n & 0xff) >> 0) << 24) |
+		(((n & 0xff00) >> 8) << 16) |
+		(((n & 0xff0000) >> 16) << 8) |
+		(((n & 0xff000000) >> 24) << 0);
+}
+
+u64 my_unzlib(u8 *data, u64 len, str_builder *sb) {
+
+	Mem mem = mem_from(data, len);
+
+	u8 cmf = mem_read_u8(&mem, 8);
+	u8 flg = mem_read_u8(&mem, 8);
+	u8 cm = cmf & 0x0f;
+	u8 cinfo = (cmf & 0xf0) >> 4;
+	u8 flevel = (flg & 0xc0) >> 6;
+
+	if(cm != 8) todo();
+	if(7 < cinfo) todo();
+	// u64 window_size = (1 << (cinfo + 8));
+
+	u16 n = (u16) cmf * (u16) 256 + (u16) flg;
+	if(n % 31 != 0) todo();
+
+	if(flg & 0x20) {
+		u32 dictid = mem_read_u32(&mem, 32);
+	}
+	
+	u64 sb_off = sb->len;
+	mem.off += my_inflate(mem.data + mem.off, mem.len - mem.off, sb);
+
+	u32 my_adler32 = update_adler32(1, sb->data + sb_off, sb->len - sb_off);
+	u32 adler32 = swap_u32(mem_read_u32(&mem, 32));
+	if(my_adler32 != adler32) todo();
+
+	return mem.off;
+}
+
+void my_zlib(u8 *data, u64 len, str_builder *sb) {
+    Sink sink = {
+        .data = sb->data,
+        .len  = sb->len,
+        .cap  = sb->cap,
+        .i    = 0,
+    };
+	
+	u64 window_size = 32768;
+	u8 cinfo = 0;
+	while(window_size != 1) {
+		cinfo += 1;
+		window_size >>= 1;
+	}
+	if(cinfo < 8) todo();
+	cinfo -= 8;
+	u8 flevel = 3;
+	u8 cm = 8;
+
+	u8 cmf = cm | (cinfo << 4);
+	u8 flg = flevel << 6;
+	u16 n = ((u16) cmf * 256 + (u16) flg) % 31;
+	flg += 31 - n;
+	
+	sink_push_u8(&sink, cmf);
+	sink_push_u8(&sink, flg);
+
+    str_builder scratch = {0};
+    my_deflate_impl(data, len, DEFLATE_KIND_DYNAMIC, &scratch, &sink);
+
+	u32 adler32 = swap_u32(update_adler32(1, data, len));
+
+	sink_push_u32(&sink, adler32);
+
+    sink_byte_align(&sink);
+    sb->data = sink.data;
+    sb->len = sink.len;
+    sb->cap = sink.cap;
+}
+
+int main_gzip(void) {
+
+	Mem mem; 
+	if(!read_file("rfc1951.txt.gz", &mem)) todo();
+
+	str_builder original = {0};
+	my_gunzip(mem.data, mem.len, &original);
+
+	if(!read_file("rfc1951.txt", &mem)) todo();
+	if(mem.len != original.len) todo();
+	if(memcmp(mem.data, original.data, mem.len) != 0) todo();
+
+
+	if(!read_file("rfc1952.txt", &mem)) todo();
+	printf("%llu\n", mem.len);
+
+	str_builder compressed = {0};
+	my_gzip(mem.data, mem.len, &compressed);
+	printf("compressed.len = %llu\n", compressed.len);
+
+	if(!write_file("rfc1952.txt.gz", compressed.data, compressed.len)) todo();
+
+	original.len = 0;
+	my_gunzip(compressed.data, compressed.len, &original);
+	if(mem.len != original.len) todo();
+	if(memcmp(mem.data, original.data, mem.len) != 0) todo();
+
+	return 0;
+}
+
 int main(void) {
 
-    Mem mem; 
-    if(!read_file("rfc1951.txt.gz", &mem)) todo();
+	Mem mem;
+	if(!read_file("rfc1950.txt", &mem)) todo();
+	printf("%llu\n", mem.len);
 
-    str_builder original = {0};
-    my_gunzip(mem.data, mem.len, &original);
+	str_builder compressed = {0};
+	da_reserve(&compressed, mem.len);
 
-    if(!read_file("rfc1951.txt", &mem)) todo();
-    if(mem.len != original.len) todo();
-    if(memcmp(mem.data, original.data, mem.len) != 0) todo();
+	mz_stream stream = {0};
+	stream.next_in = mem.data;
+	stream.avail_in = mem.len;
+	stream.next_out = compressed.data;
+	stream.avail_out = compressed.cap;
 
-    
-    if(!read_file("rfc1952.txt", &mem)) todo();
-    printf("%llu\n", mem.len);
+	if(mz_deflateInit(&stream, MZ_BEST_COMPRESSION) != MZ_OK) {
+		todo();
+	}
 
-    str_builder compressed = {0};
-    my_gzip(mem.data, mem.len, &compressed);
-    printf("compressed.len = %llu\n", compressed.len);
+	while(1) {
+		int ret = mz_deflate(&stream, MZ_FINISH);
+		if(ret == MZ_STREAM_END) {
+			break;
+		} else if(ret == MZ_OK) {
+			continue;
+		} else {
+			printf("ret = %d\n", ret);
+			todo();
+		}
+	}
+	compressed.len = stream.total_out;
 
-    if(!write_file("rfc1952.txt.gz", compressed.data, compressed.len)) todo();
+	printf("compressed.len = %llu\n", compressed.len);
 
-    original.len = 0;
-    my_gunzip(compressed.data, compressed.len, &original);
-    if(mem.len != original.len) todo();
-    if(memcmp(mem.data, original.data, mem.len) != 0) todo();
+	str_builder original = {0};
+	my_unzlib(compressed.data, compressed.len, &original);
 
-    return 0;
+	printf("original.len = %llu\n", original.len);
+
+	compressed.len = 0;
+	my_zlib(original.data, original.len, &compressed);
+	printf("compressed.len = %llu\n", compressed.len);
+
+	// original.len = 0;
+	// my_unzlib(compressed.data, compressed.len, &original);
+	// printf("original.len = %llu\n", original.len);
+
+	original.len = 0;
+	stream = (mz_stream) {0};
+	stream.next_in = compressed.data;
+	stream.avail_in = compressed.len;
+	stream.next_out = original.data;
+	stream.avail_out = original.cap;
+
+	if(mz_inflateInit(&stream) != MZ_OK) {
+		todo();
+	}
+
+	while(1) {
+		int ret = mz_inflate(&stream, MZ_FINISH);
+		if(ret == MZ_STREAM_END) {
+			break;
+		} else if(ret == MZ_OK) {
+			continue;
+		} else {
+			printf("ret = %d\n", ret);
+			todo();
+		}
+	}
+	original.len = stream.total_out;
+	
+	printf("original.len = %llu\n", original.len);
+	if(original.len != mem.len) todo();
+	if(memcmp(original.data, mem.data, mem.len) != 0) todo();
+
+	return 0;
 }
