@@ -401,6 +401,8 @@ void diff(u8 *a, u64 a_len, u8 *b, u64 b_len) {
     printf("]\n");
 }
 
+// #define DEFLATE_64
+
 u16 len_start_table[] = {
         3,4,5,6,7,8,9,10,11,13,
         15, 17, 19,  23,  27,  31,  35, 43,  51, 59,
@@ -584,22 +586,7 @@ str_builder my_inflate(u8 *data, u64 len) {
                         .order   = l_d_order,
                         .len     = nlit
                 };
-                u16 max_index = tree_build(&l_tree);
-
-                // Tree *t = &l_tree; 
-                // for(u64 i=0;i<max_index;i++) {
-                //     u16 symbol = t->order[i];
-
-                //     u16 length = t->lengths[symbol];
-                //     u64 _code = t->codes[symbol];
-
-                //     printf("0b");
-                //     for(u64 j=0;j<length;j++) {
-                //         printf("%u", !!(_code & (u64) (1 << j)));
-                //     }
-                //     printf(" (%u)\n", symbol);
-                //     // printf("%u\n", symbol);
-                // }
+                tree_build(&l_tree);
 
                 d_tree = (Tree) {
                     .lengths = &l_d_lengths[nlit],
@@ -607,40 +594,7 @@ str_builder my_inflate(u8 *data, u64 len) {
                     .order   = &l_d_order[nlit],
                     .len     = ndist
                 };
-                max_index = tree_build(&d_tree);
-
-                // t = &d_tree; 
-                // for(u64 i=0;i<max_index;i++) {
-                //     u16 symbol = t->order[i];
-
-                //     u16 length = t->lengths[symbol];
-                //     u64 _code = t->codes[symbol];
-
-                //     printf("0b");
-                //     for(u64 j=0;j<length;j++) {
-                //         printf("%u", !!(_code & (u64) (1 << j)));
-                //     }
-                //     printf(" (%u)\n", symbol);
-                //     // printf("%u\n", symbol);
-                // }
-
-                // max_index = prev_max_index;
-
-                // t = &tree; 
-                // for(u64 i=0;i<max_index;i++) {
-                //     u16 symbol = t->order[i];
-
-                //     u16 length = t->lengths[symbol];
-                //     u64 _code = t->codes[symbol];
-
-                //     printf("0b");
-                //     for(u64 j=0;j<length;j++) {
-                //         printf("%u", !!(_code & (u64) (1 << j)));
-                //     }
-                //     printf(" (%u)\n", symbol);
-                //     // printf("%u\n", symbol);
-                // }
-
+                tree_build(&d_tree);
 
                 decode = 1;
 
@@ -662,14 +616,14 @@ str_builder my_inflate(u8 *data, u64 len) {
                 } else { // 256 < symbol
                     symbol -= 257;
 
-                    if(!(/* 0 <= symbol && */ symbol <= 29)) todo();
+                    if(!(/* 0 <= symbol && */ symbol <= (sizeof(len_start_table)/sizeof(*len_start_table)))) todo();
                     u16 len_start = len_start_table[symbol];
                     u8 len_off_bits = len_off_table[symbol];
                     u16 len_off = mem_read_u16(&mem, len_off_bits);
                     u16 len = len_start + len_off;
 
                     u16 dist_symbol = tree_decode(&d_tree, &mem);
-                    if(!(/* 0 <= dist_symbol && */ dist_symbol <= 30)) todo();
+                    if(!(/* 0 <= dist_symbol && */ dist_symbol <= (sizeof(dist_start_table)/sizeof(*dist_start_table)))) todo();
                     u16 dist_start = dist_start_table[dist_symbol];
                     u8 dist_off_bits = dist_off_table[dist_symbol];
                     u16 dist_off = mem_read_u16(&mem, dist_off_bits);
@@ -737,8 +691,9 @@ typedef struct {
 } Lookup;
 
 b8 lookup_find(Lookup *l, u8 *data, u64 len, u64 i) {
-
-    u64 tail = 24577;
+    
+    u64 index = sizeof(dist_start_table)/sizeof(*dist_start_table) - 1;
+    u64 tail = (u64) dist_start_table[index] + (u64) (1 << dist_off_table[index]) - 1;
     u64 minimum_lookback = 1;
 
     u64 search_begin;
@@ -757,7 +712,11 @@ b8 lookup_find(Lookup *l, u8 *data, u64 len, u64 i) {
         }
         if((minimum_lookback < k) && best_len < k) {
             u64 _diff = i - j;
-            if(U16_MAX < _diff) todo();
+            // if(U16_MAX < _diff) {
+            //     printf("diff = %llu, U16_MAX = %llu, i = %llu, j = %llu, tail=%llu, search_begin=%llu\n", diff, U16_MAX, tail, search_begin);
+            //     asm("int3");
+            //     todo();
+            // }
             u16 diff = (u16) _diff;
 
             if(range_find(
@@ -1154,7 +1113,7 @@ void build_huffman_trees(
 
 }
 
-str_builder my_deflate(u8 *data, u64 len, Deflate_Kind kind) {
+str_builder my_deflate(u8 *data, u64 len, Deflate_Kind kind, str_builder *scratch) {
 
     Sink sink = {0};
 
@@ -1261,16 +1220,22 @@ str_builder my_deflate(u8 *data, u64 len, Deflate_Kind kind) {
 
         case DEFLATE_KIND_DYNAMIC: {
 
-#define M 19
-            u16 lengths[2 * 320 + 2 * 19];
-            memset(lengths, 0, sizeof(lengths));
-            u16 order[2 * 320 + 2 * 19];
-            u64 _codes[320 + 19];
+            u64 required_size = 12464;
+            da_reserve(scratch, scratch->len + required_size);
+    
+            void *_data = scratch->data + scratch->len;
+            u16 *lengths      = _data; _data = (u8 *) _data + (2 * (320 + 19)) * sizeof(u16);
+            u16 *order        = _data; _data = (u8 *) _data + (2 * (320 + 19)) * sizeof(u16);
+            u64 *_codes       = _data; _data = (u8 *) _data + (320 + 19) * sizeof(u64); 
+            Node *nodes       = _data; _data = (u8 *) _data + (2 * 320) * sizeof(Node);
+            u16 *stack        = _data; _data = (u8 *) _data + (2 * 320) * sizeof(u16);
+            u16 *_lengths     = _data; _data = (u8 *) _data + (2 * 320) * sizeof(u16);
+            u16 *node_indices = _data; _data = (u8 *) _data + (320) * sizeof(u16);
+    
+            u64 used = (u8 *) _data - scratch->data - scratch->len;
+            if(required_size < used) todo();
 
-            Node nodes[2 * 320];
-            u16 stack[2 * 320];
-            u16 _lengths[2 * 320];
-            u16 node_indices[320];
+            memset(lengths, 0, (2 * 320 + 2 * 19) * sizeof(u16));
 
             Mem mem = { data, len };
             Tree l_tree, d_tree, c_tree;
@@ -1443,8 +1408,12 @@ int main(void) {
 
     Mem mem; 
     if(!read_file(filepath, &mem)) return 1;
+    
+    str_builder scratch = {0};
+    da_reserve(&scratch, 1024);
+    scratch.len += 1024;
 
-    str_builder compressed = my_deflate(mem.data, mem.len, DEFLATE_KIND_DYNAMIC);
+    str_builder compressed = my_deflate(mem.data, mem.len, DEFLATE_KIND_DYNAMIC, &scratch);
     printf("compressed.len = %llu\n", compressed.len);
 
     str_builder original = my_inflate(compressed.data, compressed.len);
