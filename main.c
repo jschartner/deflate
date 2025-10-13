@@ -5,7 +5,7 @@
 // #include "sdefl/sinfl.c"
 // #include "sdefl/sdefl.c"
 
-// #include "miniz/miniz.c"
+#include "miniz/miniz.c"
 
 typedef unsigned char u8;
 typedef unsigned short u16;
@@ -1421,44 +1421,23 @@ int main(void) {
 
     if(mem.len != original.len) todo();
     if(memcmp(mem.data, original.data, mem.len) != 0) todo();
+    original.len = 0;
+
+    size_t input_len = compressed.len;
+    size_t output_len = original.cap;
+
+    tinfl_decompressor *decompressor = tinfl_decompressor_alloc();
+    tinfl_status status = tinfl_decompress(decompressor, 
+        compressed.data, 
+        &input_len, 
+        original.data, 
+        original.data, 
+        &output_len, 
+        0);
+    printf("status = %d, output_len = %llu\n", status, output_len);
+
+    if(output_len != mem.len) todo();
+    if(memcmp(mem.data, original.data, mem.len) != 0) todo();
 
     return 0;
 }
-
-// int main1(void) {
-//
-//     // s32 ret = sdeflate(&sdefl, out, __in_data, in_size, SDEFL_LVL_DEF);
-//     // Mem mem = mem_from(out, ret);
-//
-//     s32 in_size = sizeof(__in_data) - 1;
-//
-//     str_builder out = {0};
-//     da_reserve(&out, in_size * 2);
-//
-//     mz_stream stream = {0};
-//     stream.next_in = __in_data;
-//     stream.avail_in = sizeof(__in_data) - 1;
-//     stream.next_out = out.data;
-//     stream.avail_out = out.cap;
-//     if(mz_deflateInit(&stream, MZ_BEST_COMPRESSION) != MZ_OK) todo();
-//     while(1) {
-//         s32 ret = mz_deflate(&stream, MZ_FINISH);
-//         if(ret == MZ_STREAM_END) {
-//             break;
-//         }
-//         if(ret != MZ_OK) {
-//             todo();
-//         }
-//     }
-//     if(mz_deflateEnd(&stream) != MZ_OK) todo();
-//     str_builder out2 = my_inflate(out.data + 2, stream.total_out - 2);
-//
-//     printf("'%.*s' (%llu)\n", (s32) out2.len, out2.data, out2.len);
-//     printf("'%.*s' (%d)\n", in_size, __in_data, in_size);
-//
-//     // print(out2, out2_len);
-//     // print(__in_data, in_size);
-//
-//
-//     return 0;
-// }
