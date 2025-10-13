@@ -9,6 +9,7 @@
 
 typedef unsigned char u8;
 typedef unsigned short u16;
+typedef unsigned int u32;
 typedef signed short s16;
 typedef unsigned long long int u64;
 typedef signed int s32;
@@ -102,6 +103,26 @@ u16 mem_read_u16(Mem *mem, u8 bits) {
     return n;
 }
 
+u32 mem_read_u32(Mem *mem, u8 bits) {
+    if(32 < bits) todo();
+
+    u32 n = 0;
+    for(u8 i=0;i<bits;i++) {
+        if(mem->len <= mem->off) todo();
+        if(8 <= mem->i) todo();
+
+        n |= ((mem->data[mem->off] & (1 << mem->i)) >> mem->i) << i;
+
+        mem->i += 1;
+        if(mem->i == 8) {
+            mem->off += 1;
+            mem->i = 0;
+        }
+    }
+
+    return n;
+}
+
 u8 mem_read_u8_rev(Mem *mem, u8 bits) {
     if(8 < bits) todo();
 
@@ -170,7 +191,7 @@ void sink_push(Sink *s, u8 bit) {
     if(1 < bit) todo();
     if(7 < s->i) todo();
 
-    if(s->len == 0) {
+    if(s->i == 0) {
         da_append(s, 0);
     }
 
@@ -179,7 +200,6 @@ void sink_push(Sink *s, u8 bit) {
     s->i += 1;
     if(s->i == 8) {
         s->i = 0;
-        da_append(s, 0);
     }
 
 }
@@ -202,15 +222,20 @@ void sink_push_u8s(Sink *s, u8 *bs, u64 len) {
     }
 }
 
+void sink_push_u8(Sink *s, u8 n) {
+    sink_push_u8s(s, &n, 1);
+}
+
 void sink_push_u16(Sink *s, u16 n) {
-    u16 one = 1;
-    for(u64 j=0;j<16;j++) {
-        sink_push(s, !!(n & (one << j)));
-    }
+    sink_push_u8s(s, (u8 *) &n, 2);
+}
+
+void sink_push_u32(Sink *s, u32 n) {
+    sink_push_u8s(s, (u8 *) &n, 4);
 }
 
 void sink_byte_align(Sink *s) {
-
+    
     while(s->i != 0) {
         sink_push(s, 0);
     }
@@ -435,9 +460,8 @@ u8 dist_off_table[] = {
 #endif // DEFLATE_64
         };
 
-str_builder my_inflate(u8 *data, u64 len) {
+u64 my_inflate(u8 *data, u64 len, str_builder *sb) {
 
-    str_builder sb = {0};
     Mem mem = mem_from(data, len);
 
     b8 decode;
@@ -466,10 +490,10 @@ str_builder my_inflate(u8 *data, u64 len) {
                 if(chunk_nlen != chunk_nnlen) todo();
                 if(mem.len < (mem.off + chunk_len)) todo();
 
-                da_reserve(&sb, sb.len + chunk_len);
-                memcpy(sb.data + sb.len, mem.data + mem.off, chunk_len);
+                da_reserve(sb, sb->len + chunk_len);
+                memcpy(sb->data + sb->len, mem.data + mem.off, chunk_len);
                 mem.off += chunk_len;
-                sb.len += chunk_len;
+                sb->len += chunk_len;
 
                 decode = 0;
             } break;
@@ -610,7 +634,7 @@ str_builder my_inflate(u8 *data, u64 len) {
                 u16 symbol = tree_decode(&l_tree, &mem);
                 if(symbol < 256) {
                     // literal
-                    da_append(&sb, symbol);
+                    da_append(sb, symbol);
                 } else if(symbol == 256) {
                     break;
                 } else { // 256 < symbol
@@ -629,16 +653,13 @@ str_builder my_inflate(u8 *data, u64 len) {
                     u16 dist_off = mem_read_u16(&mem, dist_off_bits);
                     u16 dist = dist_start + dist_off;
 
-                    // printf("len = %u, dist = %u, i = %llu\n", len, dist, sb.len);
-                    // printf("\t%llu + %llu = %llu\n", len_start, len_off, len);
-
                     for(u16 i=0;i<len;i++) {
-                        if(sb.len < dist) {
+                        if(sb->len < dist) {
                             todo();
                         }
-                        u8 byte = sb.data[sb.len - dist];
+                        u8 byte = sb->data[sb->len - dist];
 
-                        da_append(&sb, byte);
+                        da_append(sb, byte);
                     }
                 }
             }
@@ -646,12 +667,12 @@ str_builder my_inflate(u8 *data, u64 len) {
 
         if(BFINAL == 0b1) break;
     }
-    // TODO: check for end: 'gzip', 'zlib'
-    // printf("mem.len = %llu, mem.off = %llu, mem.i = %u, mem.data[mem.off] = 0x%02x\n", mem.len, mem.off, mem.i, mem.data[mem.off]);
+    
+    while(mem.i != 0) {
+        mem_read_u8(&mem, 1);
+    }
 
-    // if((mem.off + 1) < mem.len) todo();
-    // if(mem.i != 0) todo();
-    return sb;
+    return mem.off;
 }
 
 typedef enum {
@@ -1113,9 +1134,7 @@ void build_huffman_trees(
 
 }
 
-str_builder my_deflate(u8 *data, u64 len, Deflate_Kind kind, str_builder *scratch) {
-
-    Sink sink = {0};
+void my_deflate_impl(u8 *data, u64 len, Deflate_Kind kind, str_builder *scratch, Sink *out) {
 
     switch(kind) {
         case DEFLATE_KIND_PLAIN: {
@@ -1129,19 +1148,19 @@ str_builder my_deflate(u8 *data, u64 len, Deflate_Kind kind, str_builder *scratc
                 }
                 u8 last = len == (off + (u64) window);
 
-                sink_push(&sink, last); // BFINAL
-                sink_push(&sink, 0); // BTYPE
-                sink_push(&sink, 0);
-                sink_push(&sink, 0); // PADDING
-                sink_push(&sink, 0);
-                sink_push(&sink, 0);
-                sink_push(&sink, 0);
-                sink_push(&sink, 0);
+                sink_push(out, last); // BFINAL
+                sink_push(out, 0); // BTYPE
+                sink_push(out, 0);
+                sink_push(out, 0); // PADDING
+                sink_push(out, 0);
+                sink_push(out, 0);
+                sink_push(out, 0);
+                sink_push(out, 0);
 
-                sink_push_u16(&sink, window);
-                sink_push_u16(&sink, ~window);
+                sink_push_u16(out, window);
+                sink_push_u16(out, ~window);
 
-                sink_push_u8s(&sink, data + off, (u64) window);
+                sink_push_u8s(out, data + off, (u64) window);
 
                 off += (u64) window;
             }
@@ -1178,9 +1197,9 @@ str_builder my_deflate(u8 *data, u64 len, Deflate_Kind kind, str_builder *scratc
             };
             tree_build(&d_tree);
 
-            sink_push(&sink, 1); // BFINAL
-            sink_push(&sink, 1); // BTYPE
-            sink_push(&sink, 0);
+            sink_push(out, 1); // BFINAL
+            sink_push(out, 1); // BTYPE
+            sink_push(out, 0);
 
             Lookup l;
 
@@ -1188,14 +1207,14 @@ str_builder my_deflate(u8 *data, u64 len, Deflate_Kind kind, str_builder *scratc
             while(i < len) {
 
                 if(!lookup_find(&l, data, len, i)) {
-                    tree_encode(&l_tree, &sink, data[i++]);
+                    tree_encode(&l_tree, out, data[i++]);
 
                 } else {
-                    tree_encode(&l_tree, &sink, 257 + l.len_pos);
-                    sink_push_bits(&sink, l.len_off, len_off_table[l.len_pos]);
+                    tree_encode(&l_tree, out, 257 + l.len_pos);
+                    sink_push_bits(out, l.len_off, len_off_table[l.len_pos]);
 
-                    tree_encode(&d_tree, &sink, l.dist_pos);
-                    sink_push_bits(&sink, l.dist_off, dist_off_table[l.dist_pos]);
+                    tree_encode(&d_tree, out, l.dist_pos);
+                    sink_push_bits(out, l.dist_off, dist_off_table[l.dist_pos]);
 
                     i += l.best_len;
                 }
@@ -1209,12 +1228,10 @@ str_builder my_deflate(u8 *data, u64 len, Deflate_Kind kind, str_builder *scratc
 
             for(u64 j=length;j>0;j--) {
                 u8 bit = !!(_code & (u64) (1 << (j - 1)));
-                sink_push(&sink, bit);
+                sink_push(out, bit);
             }
 
-            while(sink.i != 0) {
-                sink_push(&sink, 0);
-            }
+            sink_byte_align(out);
 
         } break;
 
@@ -1252,48 +1269,55 @@ str_builder my_deflate(u8 *data, u64 len, Deflate_Kind kind, str_builder *scratc
                     break;
                 }
             }
-            sink_push(&sink, 1); // BFINAL
-            sink_push(&sink, 0); // BTYPE
-            sink_push(&sink, 1);
+            sink_push(out, 1); // BFINAL
+            sink_push(out, 0); // BTYPE
+            sink_push(out, 1);
 
-            sink_push_bits(&sink, l_tree.len - 257, 5);
-            sink_push_bits(&sink, d_tree.len - 1, 5);
-            sink_push_bits(&sink, nclen - 4, 4);
+            sink_push_bits(out, l_tree.len - 257, 5);
+            sink_push_bits(out, d_tree.len - 1, 5);
+            sink_push_bits(out, nclen - 4, 4);
 
             for(u8 j=0;j<nclen;j++) {
-                sink_push_bits(&sink, c_tree.lengths[clcode_order[j]], 3);
+                sink_push_bits(out, c_tree.lengths[clcode_order[j]], 3);
             }
 
-            tree_encode_tree(&c_tree, &l_tree, &sink);
-            tree_encode_tree(&c_tree, &d_tree, &sink);
+            tree_encode_tree(&c_tree, &l_tree, out);
+            tree_encode_tree(&c_tree, &d_tree, out);
 
             u64 j = 0;
             while(j<mem.len) {
 
                 Lookup l;
                 if(lookup_find(&l, mem.data, mem.len, j)) {
-                    tree_encode(&l_tree, &sink, 257 + l.len_pos);
-                    sink_push_bits(&sink, l.len_off, len_off_table[l.len_pos]);
+                    tree_encode(&l_tree, out, 257 + l.len_pos);
+                    sink_push_bits(out, l.len_off, len_off_table[l.len_pos]);
 
-                    tree_encode(&d_tree, &sink, l.dist_pos);
-                    sink_push_bits(&sink, l.dist_off, dist_off_table[l.dist_pos]);
+                    tree_encode(&d_tree, out, l.dist_pos);
+                    sink_push_bits(out, l.dist_off, dist_off_table[l.dist_pos]);
 
                     j += l.best_len;
                 } else {
                     u8 symbol = mem.data[j++];
-                    tree_encode(&l_tree, &sink, symbol);
+                    tree_encode(&l_tree, out, symbol);
                 }
 
             }
-            tree_encode(&l_tree, &sink, 256);
-            sink_byte_align(&sink);
+            tree_encode(&l_tree, out, 256);
+            sink_byte_align(out);
 
         } break;
 
         default: todo();
     }
 
-    return (str_builder) {
+}
+
+void my_deflate(u8 *data, u64 len, Deflate_Kind kind, str_builder *scratch, str_builder *out) {
+    Sink sink = {0};
+
+    my_deflate_impl(data, len, kind, scratch, &sink);
+
+    *out = (str_builder) {
         .data = sink.data,
         .len  = sink.len,
         .cap  = sink.cap
@@ -1402,7 +1426,7 @@ void bubble_sort(u64 *xs, u64 xs_len) {
 
 }
 
-int main(void) {
+int main_deflate(void) {
     // char *filepath = "lorem.txt"; 
     char *filepath = "shakespeare.txt";
 
@@ -1413,10 +1437,12 @@ int main(void) {
     da_reserve(&scratch, 1024);
     scratch.len += 1024;
 
-    str_builder compressed = my_deflate(mem.data, mem.len, DEFLATE_KIND_DYNAMIC, &scratch);
+    str_builder compressed;
+    my_deflate(mem.data, mem.len, DEFLATE_KIND_DYNAMIC, &scratch, &compressed);
     printf("compressed.len = %llu\n", compressed.len);
 
-    str_builder original = my_inflate(compressed.data, compressed.len);
+    str_builder original;
+    my_inflate(compressed.data, compressed.len, &original);
     printf("original.len = %llu\n", original.len);
 
     if(mem.len != original.len) todo();
@@ -1437,6 +1463,207 @@ int main(void) {
     printf("status = %d, output_len = %llu\n", status, output_len);
 
     if(output_len != mem.len) todo();
+    if(memcmp(mem.data, original.data, mem.len) != 0) todo();
+
+    return 0;
+}
+
+u32 crc_table[256];
+
+void make_crc_table(void)
+{
+    u32 c;
+
+    for (s32 n = 0; n < 256; n++) {
+        c = (u32) n;
+        for (s32 k = 0; k < 8; k++) {
+            if (c & 1) {
+                c = 0xedb88320L ^ (c >> 1);
+            } else {
+                c = c >> 1;
+            }
+        }
+        crc_table[n] = c;
+    }
+}
+
+
+u32 update_crc(u32 crc, u8 *buf, u64 len) {
+    u32 c = crc ^ 0xffffffffL;
+
+    for (u64 n = 0; n < len; n++) {
+        c = crc_table[(c ^ buf[n]) & 0xff] ^ (c >> 8);
+    }
+    return c ^ 0xffffffffL;
+}
+
+u64 my_gunzip(u8 *data, u64 len, str_builder *sb) {
+
+    Mem mem = mem_from(data, len);
+
+    if(mem_read_u16(&mem, 16) != 0x8b1f) todo();
+    u8 cm = mem_read_u8(&mem, 8);
+    u8 flg = mem_read_u8(&mem, 8);
+    u32 mtime = mem_read_u32(&mem, 32);
+    u8 xfl = mem_read_u8(&mem, 8);
+    u8 os = mem_read_u8(&mem, 8);
+
+    if(cm != 8) todo(); // "deflate"
+
+    if(flg & 0x1) { // ftext
+
+    }
+
+    if(flg & 0x4) {  // fextra
+        u16 xlen = mem_read_u16(&mem, 16);
+        mem.off += xlen;
+    }
+
+    if(flg & 0x8) { // fname
+        u8 *name = mem.data + mem.off;
+        u64 name_len = strlen(name);
+        printf("'%s'\n", name);
+
+        mem.off += name_len + 1;
+    }
+
+    if(flg & 0x10) { // fcomment
+        u8 *comment = mem.data + mem.off;
+        u64 comment_len = strlen(comment);
+        printf("'%s'\n", comment);
+
+        mem.off += comment_len + 1;
+    }
+
+    if(flg & 0x2) { // fhcrc
+        todo();
+    }
+
+    u64 sb_off = sb->len;
+    mem.off += my_inflate(mem.data + mem.off, mem.len - mem.off, sb);
+    u64 blocks_len = sb->len - sb_off;
+
+    u32 crc32 = mem_read_u32(&mem, 32);
+    u32 isize = mem_read_u32(&mem, 32);
+
+    make_crc_table();
+    u32 my_crc32 = update_crc(0, sb->data + sb_off, sb->len - sb_off);
+    
+    if(crc32 != my_crc32) {
+        todo();
+    }
+
+    if((u32) (blocks_len) != isize) {
+        todo();
+    }
+
+    return mem.off;
+}
+
+//  bit 0   FTEXT
+//  bit 1   FHCRC
+//  bit 2   FEXTRA
+//  bit 3   FNAME
+//  bit 4   FCOMMENT
+//  bit 5   reserved
+//  bit 6   reserved
+//  bit 7   reserved
+
+void my_gzip(u8 *data, u64 len, str_builder *sb) {
+    
+    Sink sink = {
+        .data = sb->data,
+        .len  = sb->len,
+        .cap  = sb->cap,
+        .i    = 0,
+    };
+
+    u8 flg = 0 | 0x1 | 0x4 | 0x8 | 0x10;
+    
+    sink_push_u16(&sink, 0x8b1f); // id
+    sink_push_u8(&sink, 8); // cm
+    sink_push_u8(&sink, flg); // flg
+    sink_push_u32(&sink, 0); //mtime
+    sink_push_u8(&sink, 2); // xfl
+    sink_push_u8(&sink, 3); // os
+
+    if(flg & 0x4) {
+        u8 message[] = "abc";
+        u8 id[2] = "69";
+    
+        u16 xlen = sizeof(message) - 1 + sizeof(id) - 1 + sizeof(u16);
+        sink_push_u16(&sink, xlen);
+        sink_push_u8s(&sink, id, sizeof(id) - 1);
+        sink_push_u16(&sink, sizeof(message) - 1);
+        sink_push_u8s(&sink, message, sizeof(message) - 1);
+    }
+
+    if(flg & 0x8) {
+        u8 name[] = "foobar";
+        sink_push_u8s(&sink, name, sizeof(name));
+    }
+
+    if(flg & 0x10) {
+        u8 comment[] = "This is a comment!";
+        sink_push_u8s(&sink, comment, sizeof(comment));
+    }
+
+    u32 crc = update_crc(0, data, len);
+    u32 isize = (u32) len;
+    
+    str_builder scratch = {0};
+    my_deflate_impl(data, len, DEFLATE_KIND_DYNAMIC, &scratch, &sink);
+
+    sink_push_u32(&sink, crc); // crc32
+    sink_push_u32(&sink, isize); // isize
+
+    sink_byte_align(&sink);
+    sb->data = sink.data;
+    sb->len = sink.len;
+    sb->cap = sink.cap;
+}
+
+b8 write_file(char *filepath, u8 *data, u64 len) {
+    FILE *f = fopen(filepath, "wb");
+    if(!f) return 0;
+
+    u64 off = 0;
+    while(off < len) {
+        off += fwrite(data + off, 1, len - off, f);
+        if(ferror(f)) {
+            fclose(f);
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
+int main(void) {
+
+    Mem mem; 
+    if(!read_file("rfc1951.txt.gz", &mem)) todo();
+
+    str_builder original = {0};
+    my_gunzip(mem.data, mem.len, &original);
+
+    if(!read_file("rfc1951.txt", &mem)) todo();
+    if(mem.len != original.len) todo();
+    if(memcmp(mem.data, original.data, mem.len) != 0) todo();
+
+    
+    if(!read_file("rfc1952.txt", &mem)) todo();
+    printf("%llu\n", mem.len);
+
+    str_builder compressed = {0};
+    my_gzip(mem.data, mem.len, &compressed);
+    printf("compressed.len = %llu\n", compressed.len);
+
+    if(!write_file("rfc1952.txt.gz", compressed.data, compressed.len)) todo();
+
+    original.len = 0;
+    my_gunzip(compressed.data, compressed.len, &original);
+    if(mem.len != original.len) todo();
     if(memcmp(mem.data, original.data, mem.len) != 0) todo();
 
     return 0;
