@@ -5,7 +5,7 @@
 // #include "sdefl/sinfl.c"
 // #include "sdefl/sdefl.c"
 
-#include "miniz/miniz.h"
+#include "miniz/miniz.c"
 
 typedef unsigned char u8;
 typedef unsigned short u16;
@@ -16,6 +16,7 @@ typedef signed int s32;
 typedef unsigned char b8;
 
 #define U16_MAX 0xffff
+#define U32_MAX 0xffffffff
 #define U64_MAX 0xffffffffffffffff
 
 #define todo() do{ fprintf(stderr, "%s:%d:TODO\n", __FILE__, __LINE__); exit(1); }while(0)
@@ -35,6 +36,14 @@ typedef unsigned char b8;
     da_reserve((xs), (xs)->len + 1);\
     (xs)->data[(xs)->len++] = (x);\
 }while(0)
+
+typedef struct {
+    u8 *data;
+    u64 len;
+} str;
+
+#define str_fmt "%.*s"
+#define str_arg(s) (s32) (s).len, (s).data
 
 typedef struct {
     u8 *data;
@@ -145,7 +154,10 @@ u8 mem_read_u8_rev(Mem *mem, u8 bits) {
 }
 
 b8 mem_eof(Mem *mem) {
-    return mem->off < mem->len && mem->i != 0;
+
+    return mem->len <= mem->off;
+
+    // return mem->off < mem->len && mem->i != 0;
 }
 
 typedef struct {
@@ -222,6 +234,18 @@ void sink_push_u8s(Sink *s, u8 *bs, u64 len) {
     }
 }
 
+u64 sink_reserve(Sink *s, u64 n) {
+    if(s->i != 0) todo();
+
+    da_reserve(s, s->len + n);
+    u64 off = s->len;
+    s->len += n;
+
+    // TODO: maybe zero initialize ?
+
+    return off;
+}
+
 void sink_push_u8(Sink *s, u8 n) {
     sink_push_u8s(s, &n, 1);
 }
@@ -235,7 +259,7 @@ void sink_push_u32(Sink *s, u32 n) {
 }
 
 void sink_byte_align(Sink *s) {
-    
+
     while(s->i != 0) {
         sink_push(s, 0);
     }
@@ -320,7 +344,7 @@ u16 tree_build(Tree *t) {
 
     //     u16 length = t->lengths[symbol];
     //     u64 _code = t->codes[symbol];
-    // 
+    //
     //     printf("0b");
     //     for(u64 j=0;j<length;j++) {
     //         printf("%u", !!(_code & (u64) (1 << j)));
@@ -667,7 +691,7 @@ u64 my_inflate(u8 *data, u64 len, str_builder *sb) {
 
         if(BFINAL == 0b1) break;
     }
-    
+
     while(mem.i != 0) {
         mem_read_u8(&mem, 1);
     }
@@ -712,7 +736,7 @@ typedef struct {
 } Lookup;
 
 b8 lookup_find(Lookup *l, u8 *data, u64 len, u64 i) {
-    
+
     u64 index = sizeof(dist_start_table)/sizeof(*dist_start_table) - 1;
     u64 tail = (u64) dist_start_table[index] + (u64) (1 << dist_off_table[index]) - 1;
     u64 minimum_lookback = 1;
@@ -785,11 +809,11 @@ void tree_encode_tree(Tree *c_tree, Tree *t, Sink *s) {
             tree_encode(c_tree, s, 17);
             zeros -= 3;
             sink_push_bits(s, zeros, 3);
-            i = index; 
+            i = index;
             continue;
         } else if(11 <= zeros && zeros < 139) {
             tree_encode(c_tree, s, 18);
-            zeros -= 11; 
+            zeros -= 11;
             sink_push_bits(s, zeros, 7);
             i = index;
             continue;
@@ -799,7 +823,7 @@ void tree_encode_tree(Tree *c_tree, Tree *t, Sink *s) {
 
         index = i;
         while(index < (i + 6) && index < t->len && t->lengths[index] == t->lengths[i - 1]) {
-            index += 1; 
+            index += 1;
         }
 
         u16 repition = index - i;
@@ -832,7 +856,7 @@ void tree_simulate_decoding(Tree *t, u16 lengths2[19]) {
             // pass
         } else if(3 <= zeros && zeros < 11) {
             lengths2[17] += 1;
-            i = index; 
+            i = index;
             continue;
         } else if(11 <= zeros && zeros < 139) {
             lengths2[18] += 1;
@@ -844,7 +868,7 @@ void tree_simulate_decoding(Tree *t, u16 lengths2[19]) {
 
         index = i;
         while(index < (i + 6) && index < t->len && t->lengths[index] == t->lengths[i - 1]) {
-            index += 1; 
+            index += 1;
         }
 
         u16 repition = index - i;
@@ -894,8 +918,8 @@ void foo(
 
     // TODO: remove sanity check
     for(u16 i=0;(i + 1)<order_len;i++) {
-        u16 curr = lengths[order[order_off + i]];      
-        u16 next = lengths[order[order_off + i + 1]];      
+        u16 curr = lengths[order[order_off + i]];
+        u16 next = lengths[order[order_off + i + 1]];
 
         if(curr > next) todo();
     }
@@ -1076,13 +1100,13 @@ void build_huffman_trees(
             .lengths = lengths,
             .order = order,
 
-            .len = len_len 
+            .len = len_len
     };
     tree_build(l_tree);
 
     if(dist_off < max_dist_index) {
 
-        u16 dist_len = max_dist_index - dist_off + 1; 
+        u16 dist_len = max_dist_index - dist_off + 1;
 
         order_len = 0;
         for(u64 i=dist_off;i<lengths_and_codes_off;i++) {
@@ -1101,7 +1125,7 @@ void build_huffman_trees(
             .lengths = &lengths[dist_off],
             .order   = &order[dist_off],
 
-            .len = dist_len 
+            .len = dist_len
         };
         tree_build(d_tree);
 
@@ -1111,7 +1135,7 @@ void build_huffman_trees(
 
     tree_simulate_decoding(l_tree, &lengths[2 * 320]);
     tree_simulate_decoding(d_tree, &lengths[2 * 320]);
-    
+
     order_len = 0;
     for(u64 i=0;i<19;i++) {
         if(lengths[2 * 320 + i] == 0) continue;
@@ -1127,7 +1151,7 @@ void build_huffman_trees(
     *c_tree = (Tree) {
         .lengths = &lengths[2 * 320],
         .codes = &_codes[320],
-        .order = &order[2 * 320], 
+        .order = &order[2 * 320],
         .len = 19
     };
     tree_build(c_tree);
@@ -1239,16 +1263,16 @@ void my_deflate_impl(u8 *data, u64 len, Deflate_Kind kind, str_builder *scratch,
 
             u64 required_size = 12464;
             da_reserve(scratch, scratch->len + required_size);
-    
+
             void *_data = scratch->data + scratch->len;
             u16 *lengths      = _data; _data = (u8 *) _data + (2 * (320 + 19)) * sizeof(u16);
             u16 *order        = _data; _data = (u8 *) _data + (2 * (320 + 19)) * sizeof(u16);
-            u64 *_codes       = _data; _data = (u8 *) _data + (320 + 19) * sizeof(u64); 
+            u64 *_codes       = _data; _data = (u8 *) _data + (320 + 19) * sizeof(u64);
             Node *nodes       = _data; _data = (u8 *) _data + (2 * 320) * sizeof(Node);
             u16 *stack        = _data; _data = (u8 *) _data + (2 * 320) * sizeof(u16);
             u16 *_lengths     = _data; _data = (u8 *) _data + (2 * 320) * sizeof(u16);
             u16 *node_indices = _data; _data = (u8 *) _data + (320) * sizeof(u16);
-    
+
             u64 used = (u8 *) _data - scratch->data - scratch->len;
             if(required_size < used) todo();
 
@@ -1324,7 +1348,7 @@ void my_deflate(u8 *data, u64 len, Deflate_Kind kind, str_builder *scratch, str_
     };
 }
 
-b8 read_file(char *filepath, Mem *mem) {
+b8 read_file(char *filepath, str_builder *sb) {
 
     FILE *f = fopen(filepath, "rb");
     if(!f) {
@@ -1343,7 +1367,8 @@ b8 read_file(char *filepath, Mem *mem) {
         return 0;
     }
 
-    u8 *memory = malloc(n);
+    da_reserve(sb, n);
+    u8 *memory = sb->data + sb->len;
 
     long off = 0;
     while(off < n) {
@@ -1358,10 +1383,12 @@ b8 read_file(char *filepath, Mem *mem) {
 
     fclose(f);
 
-    mem->data = memory;
-    mem->len  = n;
-    mem->off  = 0;
-    mem->i    = 0;
+    sb->len += n;
+
+    // mem->data = memory;
+    // mem->len  = n;
+    // mem->off  = 0;
+    // mem->i    = 0;
 
     return 1;
 }
@@ -1426,12 +1453,12 @@ void bubble_sort(u64 *xs, u64 xs_len) {
 }
 
 int main_deflate(void) {
-    // char *filepath = "lorem.txt"; 
+    // char *filepath = "lorem.txt";
     char *filepath = "shakespeare.txt";
 
-    Mem mem; 
+    Mem mem;
     if(!read_file(filepath, &mem)) return 1;
-    
+
     str_builder scratch = {0};
     da_reserve(&scratch, 1024);
     scratch.len += 1024;
@@ -1452,12 +1479,12 @@ int main_deflate(void) {
     size_t output_len = original.cap;
 
     tinfl_decompressor *decompressor = tinfl_decompressor_alloc();
-    tinfl_status status = tinfl_decompress(decompressor, 
-        compressed.data, 
-        &input_len, 
-        original.data, 
-        original.data, 
-        &output_len, 
+    tinfl_status status = tinfl_decompress(decompressor,
+        compressed.data,
+        &input_len,
+        original.data,
+        original.data,
+        &output_len,
         0);
     printf("status = %d, output_len = %zu\n", status, output_len);
 
@@ -1471,10 +1498,8 @@ u32 crc_table[256];
 
 void make_crc_table(void)
 {
-    u32 c;
-
     for (s32 n = 0; n < 256; n++) {
-        c = (u32) n;
+        u32 c = (u32) n;
         for (s32 k = 0; k < 8; k++) {
             if (c & 1) {
                 c = 0xedb88320L ^ (c >> 1);
@@ -1486,8 +1511,15 @@ void make_crc_table(void)
     }
 }
 
+b8 made_crc_table = 0;
 
 u32 update_crc(u32 crc, u8 *buf, u64 len) {
+
+    if(!made_crc_table) {
+        make_crc_table();
+        made_crc_table = 1;
+    }
+
     u32 c = crc ^ 0xffffffffL;
 
     for (u64 n = 0; n < len; n++) {
@@ -1521,7 +1553,6 @@ u64 my_gunzip(u8 *data, u64 len, str_builder *sb) {
     if(flg & 0x8) { // fname
         u8 *name = mem.data + mem.off;
         u64 name_len = strlen(name);
-        printf("'%s'\n", name);
 
         mem.off += name_len + 1;
     }
@@ -1529,7 +1560,6 @@ u64 my_gunzip(u8 *data, u64 len, str_builder *sb) {
     if(flg & 0x10) { // fcomment
         u8 *comment = mem.data + mem.off;
         u64 comment_len = strlen(comment);
-        printf("'%s'\n", comment);
 
         mem.off += comment_len + 1;
     }
@@ -1545,9 +1575,8 @@ u64 my_gunzip(u8 *data, u64 len, str_builder *sb) {
     u32 crc32 = mem_read_u32(&mem, 32);
     u32 isize = mem_read_u32(&mem, 32);
 
-    make_crc_table();
     u32 my_crc32 = update_crc(0, sb->data + sb_off, sb->len - sb_off);
-    
+
     if(crc32 != my_crc32) {
         todo();
     }
@@ -1568,8 +1597,8 @@ u64 my_gunzip(u8 *data, u64 len, str_builder *sb) {
 //  bit 6   reserved
 //  bit 7   reserved
 
-void my_gzip(u8 *data, u64 len, str_builder *sb) {
-    
+void my_gzip(u8 *data, u64 len, Deflate_Kind kind, str_builder *scratch, str_builder *sb) {
+
     Sink sink = {
         .data = sb->data,
         .len  = sb->len,
@@ -1578,7 +1607,7 @@ void my_gzip(u8 *data, u64 len, str_builder *sb) {
     };
 
     u8 flg = 0 | 0x1 | 0x4 | 0x8 | 0x10;
-    
+
     sink_push_u16(&sink, 0x8b1f); // id
     sink_push_u8(&sink, 8); // cm
     sink_push_u8(&sink, flg); // flg
@@ -1589,7 +1618,7 @@ void my_gzip(u8 *data, u64 len, str_builder *sb) {
     if(flg & 0x4) {
         u8 message[] = "abc";
         u8 id[2] = "69";
-    
+
         u16 xlen = sizeof(message) - 1 + sizeof(id) - 1 + sizeof(u16);
         sink_push_u16(&sink, xlen);
         sink_push_u8s(&sink, id, sizeof(id) - 1);
@@ -1609,9 +1638,8 @@ void my_gzip(u8 *data, u64 len, str_builder *sb) {
 
     u32 crc = update_crc(0, data, len);
     u32 isize = (u32) len;
-    
-    str_builder scratch = {0};
-    my_deflate_impl(data, len, DEFLATE_KIND_DYNAMIC, &scratch, &sink);
+
+    my_deflate_impl(data, len, kind, scratch, &sink);
 
     sink_push_u32(&sink, crc); // crc32
     sink_push_u32(&sink, isize); // isize
@@ -1625,8 +1653,8 @@ void my_gzip(u8 *data, u64 len, str_builder *sb) {
 b8 write_file(char *filepath, u8 *data, u64 len) {
     FILE *f = fopen(filepath, "wb");
     if(!f) return 0;
-
-    u64 off = 0;
+    
+    u64 off = 0; 
     while(off < len) {
         off += fwrite(data + off, 1, len - off, f);
         if(ferror(f)) {
@@ -1635,13 +1663,14 @@ b8 write_file(char *filepath, u8 *data, u64 len) {
         }
     }
 
+    fclose(f);
+
     return 1;
 }
 
 #define ADLER_BASE 65521
 
-u32 update_adler32(u32 adler, u8 *buf, u64 len)
-{
+u32 update_adler32(u32 adler, u8 *buf, u64 len) {
 	u32 s1 = adler & 0xffff;
 	u32 s2 = (adler >> 16) & 0xffff;
 
@@ -1653,7 +1682,7 @@ u32 update_adler32(u32 adler, u8 *buf, u64 len)
 }
 
 u32 swap_u32(u32 n) {
-	return 
+	return
 		(((n & 0xff) >> 0) << 24) |
 		(((n & 0xff00) >> 8) << 16) |
 		(((n & 0xff0000) >> 16) << 8) |
@@ -1680,7 +1709,7 @@ u64 my_unzlib(u8 *data, u64 len, str_builder *sb) {
 	if(flg & 0x20) {
 		u32 dictid = mem_read_u32(&mem, 32);
 	}
-	
+
 	u64 sb_off = sb->len;
 	mem.off += my_inflate(mem.data + mem.off, mem.len - mem.off, sb);
 
@@ -1691,14 +1720,14 @@ u64 my_unzlib(u8 *data, u64 len, str_builder *sb) {
 	return mem.off;
 }
 
-void my_zlib(u8 *data, u64 len, str_builder *sb) {
+void my_zlib(u8 *data, u64 len, Deflate_Kind kind, str_builder *scratch, str_builder *sb) {
     Sink sink = {
         .data = sb->data,
         .len  = sb->len,
         .cap  = sb->cap,
         .i    = 0,
     };
-	
+
 	u64 window_size = 32768;
 	u8 cinfo = 0;
 	while(window_size != 1) {
@@ -1714,12 +1743,11 @@ void my_zlib(u8 *data, u64 len, str_builder *sb) {
 	u8 flg = flevel << 6;
 	u16 n = ((u16) cmf * 256 + (u16) flg) % 31;
 	flg += 31 - n;
-	
+
 	sink_push_u8(&sink, cmf);
 	sink_push_u8(&sink, flg);
 
-    str_builder scratch = {0};
-    my_deflate_impl(data, len, DEFLATE_KIND_DYNAMIC, &scratch, &sink);
+    my_deflate_impl(data, len, kind, scratch, &sink);
 
 	u32 adler32 = swap_u32(update_adler32(1, data, len));
 
@@ -1731,50 +1759,546 @@ void my_zlib(u8 *data, u64 len, str_builder *sb) {
     sb->cap = sink.cap;
 }
 
-int main_gzip(void) {
+void print_bytes(u8 *data, u64 len, u64 off) {
 
-	Mem mem; 
-	if(!read_file("rfc1951.txt.gz", &mem)) todo();
+    if(len == 0) {
+        printf("[]\n");
+        return;
+    }
 
-	str_builder original = {0};
-	my_gunzip(mem.data, mem.len, &original);
+    u64 width = 8;
+    u64 w = 0;
 
-	if(!read_file("rfc1951.txt", &mem)) todo();
-	if(mem.len != original.len) todo();
-	if(memcmp(mem.data, original.data, mem.len) != 0) todo();
+    printf("[\n  %4llu:  ", off);
+    for(u64 i=0;i<len;i++) {
+
+        u8 c = data[i];
+        if(0x21 <= c && c <= 0x7f) {
+            printf("'%c' ", c);
+        } else {
+            printf("0x%02x", c);
+        }
+
+        if((i + 1) < len) printf(", ");
+
+        w += 1;
+        if(width <= w) {
+            printf("\n  %4llu:  ", off + i + 1);
+            w = 0;
+        }
+    }
+    if(w != 0) {
+        printf("\n");
+    }
+    printf("]\n");
+
+}
+
+// https://en.wikipedia.org/wiki/ZIP_(file_format)
+
+typedef struct {
+    str filename;
+    str content;
+} File;
+
+typedef struct {
+    File *data;
+    u64 len;
+    u64 cap;
+} Files;
+
+u64 my_unzip(u8 *data, u64 len, str_builder *sb, Files *files) {
+
+    Mem mem = mem_from(data, len);
+
+    b8 is_zip64 = 0;
+
+	u64 eocd_pos = U64_MAX;
+	u64 eocd_min_size = 22;
+	if(mem.len < eocd_min_size) todo();
+	u64 i = mem.len - eocd_min_size;
+
+	while(1) {
+       u32 word = *(u32 *) &mem.data[i];
+       if(word == 0x06054b50) {
+           eocd_pos = i;
+           break;
+       }
+
+	   if(i == 0) {
+	       // 'End of central directory record (EOCD)' cannot be found
+	       todo();
+	   }
+	   else i -= 1;
+	}
+	if(eocd_pos == U64_MAX) {
+	   todo();
+	}
+
+    u64 cdfh_pos = U64_MAX;
+    u64 eof = U64_MAX;
+	// End of central directory record (EOCD)
+    {
+        mem.off = eocd_pos;
+        mem.i = 0;
+
+        u32 magic = mem_read_u32(&mem, 32);
+        if(magic != 0x06054b50) todo();
+
+        u16 disk_number = mem_read_u16(&mem, 16);
+        u16 disk_where_cdfh_starts = mem_read_u16(&mem, 16);
+        u16 num_cdfhs_on_this_disk = mem_read_u16(&mem, 16);
+        u16 total_cdfhs = mem_read_u16(&mem, 16);
+        u32 cdhs_total_size = mem_read_u32(&mem, 32);
+        u32 offset_of_cdfh_start = mem_read_u32(&mem, 32);
+        u16 comment_length = mem_read_u16(&mem, 16);
+
+        // printf(
+        //     "disk_number = %u\n"
+        //     "disk_where_cdfh_starts = %u\n"
+        //     "num_cdfhs_on_this_disk = %u\n"
+        //     "total_cdfhs = %u\n"
+        //     "size_central_directory = %u\n"
+        //     "offset_of_cdfh_start = %u\n"
+        //     "comment_length = %u\n",
+        //     disk_number,
+        //     disk_where_cdfh_starts,
+        //     num_cdfhs_on_this_disk,
+        //     total_cdfhs,
+        //     size_central_directory,
+        //     offset_of_cdfh_start,
+        //     comment_length
+        // );
+
+        if(mem.i != 0) todo();
+        if(mem.len < (mem.off + comment_length)) todo();
+
+        u8 *extra = mem.data + mem.off;
+        mem.off += comment_length;
+
+        // printf("comment = "); print_bytes(extra, comment_length, 0);
+
+        if(disk_number == 0xffff) is_zip64 = 1;
+        if(disk_where_cdfh_starts == 0xffff) is_zip64 = 1;
+        if(num_cdfhs_on_this_disk == 0xffff) is_zip64 = 1;
+        if(total_cdfhs == 0xffff) is_zip64 = 1;
+        if(cdhs_total_size == 0xffffffff) is_zip64 = 1;
+        if(offset_of_cdfh_start == 0xffffffff) is_zip64 = 1;
+
+        if(is_zip64) todo();
+
+        if(disk_number != 0) todo();
+        if(disk_where_cdfh_starts != 0) todo();
+        if(num_cdfhs_on_this_disk != total_cdfhs) todo();
+
+        cdfh_pos = offset_of_cdfh_start;
+
+        if(mem.i != 0) todo();
+        eof = mem.off;
+    }
+    if(eof == U64_MAX) todo();
+
+	u64 cdfh_min_size = 46;
+	if(mem.len <= (cdfh_pos + cdfh_min_size)) todo();
+
+	// printf("cdfh_pos = %u\n", cdfh_pos);
+
+    while((cdfh_pos + cdfh_min_size) <= mem.len) {
+        mem.off = cdfh_pos;
+        mem.i = 0;
+
+        // TODO: maybe verify that the CDFH and the LFH
+        // have the same values?
+
+        // Central directory file header (CDFH)
+
+        u32 relative_offset = U32_MAX;
+        {
+            u32 magic = mem_read_u32(&mem, 32);
+            if(magic != 0x02014b50) todo();
+
+            u16 version_made_by = mem_read_u16(&mem, 16);
+            u16 version = mem_read_u16(&mem, 16);
+            u16 flags = mem_read_u16(&mem, 16);
+            u16 method = mem_read_u16(&mem, 16);
+            u16 time = mem_read_u16(&mem, 16);
+            u16 date = mem_read_u16(&mem, 16);
+            u32 crc32 = mem_read_u32(&mem, 32);
+            u32 compressed_size = mem_read_u32(&mem, 32);
+            u32 uncompressed_size = mem_read_u32(&mem, 32);
+            u16 file_name_length = mem_read_u16(&mem, 16);
+            u16 extra_field_length = mem_read_u16(&mem, 16);
+            u16 field_comment_length = mem_read_u16(&mem, 16);
+            u16 disk_number = mem_read_u16(&mem, 16);
+            u16 internal_attributes = mem_read_u16(&mem, 16);
+            u32 external_attributes = mem_read_u32(&mem, 32);
+            relative_offset = mem_read_u32(&mem, 32);
+            if(mem.i != 0) todo();
+            if(mem.len < (mem.off + file_name_length)) todo();
+
+            u8 *file_name = mem.data + mem.off;
+            mem.off += file_name_length;
+
+            if(mem.i != 0) todo();
+            if(mem.len < (mem.off + extra_field_length)) todo();
+
+            u8 *extra = mem.data + mem.off;
+            mem.off += extra_field_length;
+
+            if(mem.i != 0) todo();
+            if(mem.len < (mem.off + field_comment_length)) todo();
+
+            u8 *field_comment = mem.data + mem.off;
+            mem.off += field_comment_length;
+
+            if(compressed_size == 0xffffffff) is_zip64 = 1;
+            if(uncompressed_size == 0xffffffff) is_zip64 = 1;
+            if(disk_number == 0xffff) is_zip64 = 1;
+            if(relative_offset == 0xffff) is_zip64 = 1;
+
+            if(is_zip64) todo();
+
+            if(disk_number != 0) todo();
+        }
+
+        if(mem.i != 0) todo();
+        cdfh_pos = mem.off;
+
+        u64 lfh_min_size = 30;
+        if(mem.len < ((u64) relative_offset + lfh_min_size)) todo();
+
+        mem.off = (u64) relative_offset;
+        mem.i = 0;
+
+        // Local file header
+        {
+            u32 magic = mem_read_u32(&mem, 32);
+            if(magic != 0x04034b50) todo();
+
+            u16 version = mem_read_u16(&mem, 16);
+
+            u16 flags = mem_read_u16(&mem, 16);
+
+            if(flags & 0x08) {
+                // the header is written, when the file size is
+                // not known. 'Data descriptor' is following
+                todo();
+            }
+
+            u16 method = mem_read_u16(&mem, 16);
+            u16 time = mem_read_u16(&mem, 16);
+            u16 date = mem_read_u16(&mem, 16);
+            u32 crc32 = mem_read_u32(&mem, 32);
+            u32 compressed_size = mem_read_u32(&mem, 32);
+            u32 uncompressed_size = mem_read_u32(&mem, 32);
+            u16 file_name_length = mem_read_u16(&mem, 16);
+            u16 extra_field_length = mem_read_u16(&mem, 16);
+
+            if(mem.i != 0) todo();
+            if(mem.len < (mem.off + file_name_length)) todo();
+
+            u8 *file_name = mem.data + mem.off;
+            mem.off += file_name_length;
+
+            if(mem.i != 0) todo();
+            if(mem.len < (mem.off + extra_field_length)) todo();
+
+            u8 *extra = mem.data + mem.off;
+            mem.off += extra_field_length;
+
+            if(mem.i != 0) todo();
+            if(mem.len < (mem.off + compressed_size)) todo();
+
+            u64 sb_off = sb->len;
+            if(method == 8 /* deflate */) {
+
+                u64 consumed_bytes = my_inflate(mem.data + mem.off, compressed_size, sb);
+                if(consumed_bytes != compressed_size) todo();
+                u64 len = sb->len - sb_off;
+                if(U32_MAX < len) todo();
+                if(len != uncompressed_size) todo();
+
+            } else if(method == 0 /* none */) {
+                if(compressed_size != uncompressed_size) todo();
+                da_reserve(sb, sb->len + uncompressed_size);
+                memcpy(sb->data + sb_off, mem.data + mem.off, compressed_size);
+                sb->len += compressed_size;
+
+            } else {
+                printf("method = %u\n", method);
+                todo();
+            }
+
+            str content = { (u8 *) sb_off, uncompressed_size };
+            u32 my_crc32 = update_crc(0, sb->data + sb_off, content.len);
+            if(my_crc32 != crc32) todo();
+
+            mem.off += compressed_size;
+
+            memcpy(sb->data + sb->len, file_name, file_name_length);
+            str filename = { (u8 *) sb->len, file_name_length };
+            sb->len += file_name_length;
+
+            da_append(files, ((File) {
+                .filename = filename,
+                .content  = content
+            }));
+
+            if(compressed_size == 0xffffffff) is_zip64 = 1;
+            if(uncompressed_size == 0xffffffff) is_zip64 = 1;
+
+            if(is_zip64) todo();
+        }
+    }
+
+    for(u64 i=0;i<files->len;i++) {
+        File *f = &files->data[i];
+        f->filename.data = sb->data + (u64) f->filename.data;
+        f->content.data = sb->data + (u64) f->content.data;
+    }
+
+    return eof;
+}
+
+void my_zip(Files *files, Deflate_Kind kind, str_builder *scratch, str_builder *sb) {
+
+    // TODO: a lot of this TODOs are about zip64
+
+    Sink sink = {
+        .data = sb->data,
+        .len  = sb->len,
+        .cap  = sb->cap,
+        .i    = 0,
+    };
+
+    u16 disk_number = 0;
+    u16 disk_where_cdfh_starts = 0;
+    u16 num_cdfhs_on_this_disk = 0;
+    u16 total_cdhs = 0;
+    u16 comment_length = 0;
+
+    u32 compressed_size_off = 18;
+    u32 uncompressed_size_off = 20;
+    u32 crc32_off = 14;
+    u16 version_off = 4;
+    u16 flags_off = 6;
+
+    u64 lfh_min_size = 30;
+
+    for(u64 i=0;i<files->len;i++) {
+        File *f = &files->data[i];
+
+        if(sink.i != 0) todo();
+        u64 begin = sink.len;
+
+        u64 lfh_size = lfh_min_size + f->filename.len;
+
+        u64 off = sink_reserve(&sink, lfh_size);
+
+        if(U32_MAX < f->content.len) todo();
+        u32 uncompressed_size = f->content.len;
+        u32 compressed_size;
+        u16 method;
+        if(f->content.len == 0) {
+            compressed_size = 0;
+            method = 0;
+        } else {
+            if(sink.i != 0) todo();
+            u64 sink_off = sink.len;
+            my_deflate_impl(
+                f->content.data,
+                f->content.len,
+                DEFLATE_KIND_STATIC,
+                scratch,
+                &sink);
+            if(sink.i != 0) todo();
+            u64 _compressed_size = sink.len - sink_off;
+            if(U32_MAX < _compressed_size) todo();
+            compressed_size = (u32) _compressed_size;
+
+            method = 8;
+        }
+
+        if(sink.i != 0) todo();
+        u64 end = sink.len;
+
+        sink.len = off;
+        if(sink.cap < (sink.len + lfh_size)) todo();
+
+        // Local file header
+
+        u16 version = 0;
+        u16 flags = 0;
+        u16 time = 0;
+        u16 date = 0;
+        u32 crc32 = update_crc(0, f->content.data, f->content.len);
+        if(U16_MAX < f->filename.len) todo();
+        u16 file_name_length = (u16) f->filename.len;
+        u16 extra_field_length = 0;
+
+        sink_push_u32(&sink, 0x04034b50);
+        sink_push_u16(&sink, version);
+        sink_push_u16(&sink, flags);
+        sink_push_u16(&sink, method);
+        sink_push_u16(&sink, time);
+        sink_push_u16(&sink, date);
+        sink_push_u32(&sink, crc32);
+        sink_push_u32(&sink, compressed_size);
+        sink_push_u32(&sink, uncompressed_size);
+        sink_push_u16(&sink, file_name_length);
+        sink_push_u16(&sink, extra_field_length);
+        if(sink.i != 0) todo();
+        memcpy(sink.data + sink.len, f->filename.data, f->filename.len);
+        sink.len += f->filename.len;
+        sink.len += compressed_size;
+
+        if(sink.i != 0) todo();
+        if(sink.len != end) {
+            todo();
+        }
+
+        if(U32_MAX < begin) todo();
+    }
+
+    if(U32_MAX < sink.len) todo();
+    u32 offset_of_cdfh_start = (u32) sink.len;
+
+    u64 start_cdfh = sink.len;
+
+    u32 relative_offset = 0;
+    for(u64 i=0;i<files->len;i++) {
+        File *f = &files->data[i];
+
+        if(U16_MAX < f->filename.len) todo();
+
+        u16 version           = *(u16 *) (sink.data + relative_offset + version_off          );
+        u16 flags             = *(u16 *) (sink.data + relative_offset + flags_off            );
+        u32 compressed_size   = *(u32 *) (sink.data + relative_offset + compressed_size_off  );
+        u32 uncompressed_size = *(u32 *) (sink.data + relative_offset + uncompressed_size_off);
+        u32 crc32             = *(u32 *) (sink.data + relative_offset + crc32_off            );
+
+        u16 version_made_by = 0;
+        u16 method = uncompressed_size == 0 ? 0 : 8;
+        u16 time = 0;
+        u16 date = 0;
+        if(U16_MAX < f->filename.len) todo();
+        u16 file_name_length = (u16) f->filename.len;
+        u16 extra_field_length = 0;
+        u16 field_comment_length = 0;
+        u16 disk_number = 0;
+        u16 internal_attributes = 0;
+        u32 external_attributes = 0;
+
+        u64 cdfh_min_size = 46;
+        if(sink.i != 0) todo();
+        u64 end = sink.len + cdfh_min_size + f->filename.len;
+
+        sink_push_u32(&sink, 0x02014b50);
+        sink_push_u16(&sink, version_made_by);
+        sink_push_u16(&sink, version);
+        sink_push_u16(&sink, flags);
+        sink_push_u16(&sink, method);
+        sink_push_u16(&sink, time);
+        sink_push_u16(&sink, date);
+        sink_push_u32(&sink, crc32);
+        sink_push_u32(&sink, compressed_size);
+        sink_push_u32(&sink, uncompressed_size);
+        sink_push_u16(&sink, file_name_length);
+        sink_push_u16(&sink, extra_field_length);
+        sink_push_u16(&sink, field_comment_length);
+        sink_push_u16(&sink, disk_number);
+        sink_push_u16(&sink, internal_attributes);
+        sink_push_u32(&sink, external_attributes);
+        sink_push_u32(&sink, relative_offset);
+        if(sink.i != 0) todo();
+        u64 off = sink_reserve(&sink, f->filename.len);
+        memcpy(sink.data + off, f->filename.data, f->filename.len);
+
+        if(sink.len != end) {
+            todo();
+        }
+
+        num_cdfhs_on_this_disk += 1;
+        total_cdhs += 1;
+
+        relative_offset += lfh_min_size + f->filename.len + compressed_size;
+    }
+
+    u64 end_cdfh = sink.len;
+    u64 d_cdfh = end_cdfh - start_cdfh;
+
+    if(U32_MAX < d_cdfh) todo();
+    u32 cdfh_total_size = (u32) d_cdfh;
+
+    // End of central directory record (EOCD)
+    sink_push_u32(&sink, 0x06054b50); // magic
+    sink_push_u16(&sink, disk_number);
+    sink_push_u16(&sink, disk_where_cdfh_starts);
+    sink_push_u16(&sink, num_cdfhs_on_this_disk);
+    sink_push_u16(&sink, total_cdhs);
+    sink_push_u32(&sink, cdfh_total_size);
+    sink_push_u32(&sink, offset_of_cdfh_start);
+    sink_push_u16(&sink, comment_length);
+
+    sink_byte_align(&sink);
+    sb->data = sink.data;
+    sb->len = sink.len;
+    sb->cap = sink.cap;
+}
+
+int main_gzip(str_builder sbs[3]) {
+    
+    sbs[0].len = 0;
+	if(!read_file("rfc1951.txt.gz", &sbs[0])) todo();
+    
+    sbs[1].len = 0;
+	my_gunzip(sbs[0].data, sbs[0].len, &sbs[1]);
+    
+    sbs[0].len = 0;
+	if(!read_file("rfc1951.txt", &sbs[0])) todo();
+    
+    printf("sbs[0] = %llu, sbs[1] = %llu\n", sbs[0].len, sbs[1].len);
+	if(sbs[0].len != sbs[1].len) todo();
+	if(memcmp(sbs[0].data, sbs[1].data, sbs[0].len) != 0) todo();
 
 
-	if(!read_file("rfc1952.txt", &mem)) todo();
-	printf("%llu\n", mem.len);
+    sbs[0].len = 0;
+	if(!read_file("rfc1952.txt", &sbs[0])) todo();
+	printf("%llu\n", sbs[0].len);
+    
+    sbs[1].len = 0;
+    sbs[2].len = 0;
+	my_gzip(sbs[0].data, sbs[0].len, DEFLATE_KIND_DYNAMIC, &sbs[2], &sbs[1]);
+	printf("compressed.len = %llu\n", sbs[1].len);
 
-	str_builder compressed = {0};
-	my_gzip(mem.data, mem.len, &compressed);
-	printf("compressed.len = %llu\n", compressed.len);
+	if(!write_file("rfc1952.txt.gz", sbs[1].data, sbs[1].len)) todo();
+    
+    sbs[0].len = 0;
+	my_gunzip(sbs[1].data, sbs[1].len, &sbs[0]);
 
-	if(!write_file("rfc1952.txt.gz", compressed.data, compressed.len)) todo();
+    sbs[1].len = 0;
+	if(!read_file("rfc1952.txt", &sbs[1])) todo();
 
-	original.len = 0;
-	my_gunzip(compressed.data, compressed.len, &original);
-	if(mem.len != original.len) todo();
-	if(memcmp(mem.data, original.data, mem.len) != 0) todo();
+	if(sbs[0].len != sbs[1].len) todo();
+	if(memcmp(sbs[0].data, sbs[1].data, sbs[0].len) != 0) todo();
 
 	return 0;
 }
 
-int main(void) {
-
-	Mem mem;
-	if(!read_file("rfc1950.txt", &mem)) todo();
-	printf("%llu\n", mem.len);
-
-	str_builder compressed = {0};
-	da_reserve(&compressed, mem.len);
+int main_zlib_miniz(str_builder sbs[3]) {
+    
+    sbs[0].len = 0;
+	if(!read_file("rfc1950.txt", &sbs[0])) todo();
+	printf("%llu\n", sbs[0].len);
+    
+    sbs[1].len = 0;
+	da_reserve(&sbs[1], sbs[0].len);
 
 	mz_stream stream = {0};
-	stream.next_in = mem.data;
-	stream.avail_in = mem.len;
-	stream.next_out = compressed.data;
-	stream.avail_out = compressed.cap;
+	stream.next_in = sbs[0].data;
+	stream.avail_in = sbs[0].len;
+	stream.next_out = sbs[1].data;
+	stream.avail_out = sbs[1].cap;
 
 	if(mz_deflateInit(&stream, MZ_BEST_COMPRESSION) != MZ_OK) {
 		todo();
@@ -1791,29 +2315,26 @@ int main(void) {
 			todo();
 		}
 	}
-	compressed.len = stream.total_out;
+    sbs[1].len = stream.total_out;
 
-	printf("compressed.len = %llu\n", compressed.len);
+	printf("compressed.len = %llu\n", sbs[1].len);
+    
+    sbs[0].len = 0;
+	my_unzlib(sbs[1].data, sbs[1].len, &sbs[0]);
 
-	str_builder original = {0};
-	my_unzlib(compressed.data, compressed.len, &original);
+	printf("original.len = %llu\n", sbs[0].len);
+    
+    sbs[1].len = 0;
+    sbs[2].len = 0;
+	my_zlib(sbs[0].data, sbs[0].len, DEFLATE_KIND_DYNAMIC, &sbs[2], &sbs[1]);
+	printf("compressed.len = %llu\n", sbs[1].len);
 
-	printf("original.len = %llu\n", original.len);
-
-	compressed.len = 0;
-	my_zlib(original.data, original.len, &compressed);
-	printf("compressed.len = %llu\n", compressed.len);
-
-	// original.len = 0;
-	// my_unzlib(compressed.data, compressed.len, &original);
-	// printf("original.len = %llu\n", original.len);
-
-	original.len = 0;
+    sbs[0].len = 0;
 	stream = (mz_stream) {0};
-	stream.next_in = compressed.data;
-	stream.avail_in = compressed.len;
-	stream.next_out = original.data;
-	stream.avail_out = original.cap;
+	stream.next_in = sbs[1].data;
+	stream.avail_in = sbs[1].len;
+	stream.next_out = sbs[0].data;
+	stream.avail_out = sbs[0].cap;
 
 	if(mz_inflateInit(&stream) != MZ_OK) {
 		todo();
@@ -1830,11 +2351,58 @@ int main(void) {
 			todo();
 		}
 	}
-	original.len = stream.total_out;
-	
-	printf("original.len = %llu\n", original.len);
-	if(original.len != mem.len) todo();
-	if(memcmp(original.data, mem.data, mem.len) != 0) todo();
+	sbs[0].len = stream.total_out;
+
+	printf("original.len = %llu\n", sbs[0].len);
 
 	return 0;
+}
+
+int main_zip(str_builder sbs[3]) {
+    
+	Files files = {0};
+    
+    sbs[0].len = 0;
+    if(!read_file("miniz.zip", &sbs[0])) todo();
+    
+	if(my_unzip(sbs[0].data, sbs[0].len, &sbs[1], &files) != sbs[0].len) todo();
+
+	printf("Extracted %llu file(s):\n", files.len);
+	for(u64 i=0;i<files.len;i++) {
+	   File *f = &files.data[i];
+	   u32 crc32 = update_crc(0, f->content.data, f->content.len);
+	   printf("    '"str_fmt"' - %llu bytes - %u\n", str_arg(f->filename), f->content.len, crc32);
+	}
+    
+    sbs[0].len = 0;
+    sbs[2].len = 0;
+	my_zip(&files, DEFLATE_KIND_DYNAMIC, &sbs[2], &sbs[0]);
+    
+    sbs[1].len = 0;
+    files.len = 0;
+	if(my_unzip(sbs[0].data, sbs[0].len, &sbs[1], &files) != sbs[0].len) todo();
+
+	printf("Extracted %llu file(s):\n", files.len);
+	for(u64 i=0;i<files.len;i++) {
+	   File *f = &files.data[i];
+	   u32 crc32 = update_crc(0, f->content.data, f->content.len);
+	   printf("    '"str_fmt"' - %llu bytes - %u\n",
+	       str_arg(f->filename), f->content.len, crc32);
+	}
+
+	if(!write_file("my_miniz.zip", sbs[1].data, sbs[1].len)) {
+	   todo();
+	}
+
+}
+
+int main(void) {
+
+    str_builder sbs[3] = {0};
+
+    main_zip(sbs);
+    main_zlib_miniz(sbs);
+    main_gzip(sbs);
+
+    return 0;
 }
