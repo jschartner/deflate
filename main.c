@@ -1452,44 +1452,47 @@ void bubble_sort(u64 *xs, u64 xs_len) {
 
 }
 
-int main_deflate(void) {
+int main_deflate(str_builder sbs[3]) {
+
     // char *filepath = "lorem.txt";
     char *filepath = "shakespeare.txt";
-
-    Mem mem;
-    if(!read_file(filepath, &mem)) return 1;
+    
+    sbs[0].len = 0;
+    if(!read_file(filepath, &sbs[0])) return 1;
 
     str_builder scratch = {0};
     da_reserve(&scratch, 1024);
     scratch.len += 1024;
 
-    str_builder compressed;
-    my_deflate(mem.data, mem.len, DEFLATE_KIND_DYNAMIC, &scratch, &compressed);
-    printf("compressed.len = %llu\n", compressed.len);
+    sbs[1].len = 0;
+    sbs[2].len = 0;
+    my_deflate(sbs[0].data, sbs[0].len, DEFLATE_KIND_DYNAMIC, &sbs[2], &sbs[1]);
+    printf("compressed.len = %llu\n", sbs[1].len);
 
-    str_builder original;
-    my_inflate(compressed.data, compressed.len, &original);
-    printf("original.len = %llu\n", original.len);
+    sbs[2].len = 0;
+    my_inflate(sbs[1].data, sbs[1].len, &sbs[2]);
+    printf("original.len = %llu\n", sbs[2].len);
 
-    if(mem.len != original.len) todo();
-    if(memcmp(mem.data, original.data, mem.len) != 0) todo();
-    original.len = 0;
+    if(sbs[0].len != sbs[2].len) todo();
+    if(memcmp(sbs[0].data, sbs[2].data, sbs[0].len) != 0) todo();
 
-    size_t input_len = compressed.len;
-    size_t output_len = original.cap;
+    sbs[2].len = 0;
+
+    size_t input_len = sbs[1].len;
+    size_t output_len = sbs[2].cap;
 
     tinfl_decompressor *decompressor = tinfl_decompressor_alloc();
     tinfl_status status = tinfl_decompress(decompressor,
-        compressed.data,
+        sbs[1].data,
         &input_len,
-        original.data,
-        original.data,
+        sbs[2].data,
+        sbs[2].data,
         &output_len,
         0);
     printf("status = %d, output_len = %zu\n", status, output_len);
 
-    if(output_len != mem.len) todo();
-    if(memcmp(mem.data, original.data, mem.len) != 0) todo();
+    if(output_len != sbs[0].len) todo();
+    if(memcmp(sbs[0].data, sbs[2].data, sbs[0].len) != 0) todo();
 
     return 0;
 }
@@ -2403,6 +2406,7 @@ int main(void) {
     main_zip(sbs);
     main_zlib_miniz(sbs);
     main_gzip(sbs);
+    main_deflate(sbs);
 
     return 0;
 }
